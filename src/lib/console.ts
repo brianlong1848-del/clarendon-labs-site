@@ -55,10 +55,14 @@ export function registry(): ConsoleApp[] {
  *  read as a fallback) with TOTP completed — see src/lib/supabase/guard.ts.
  *  Replaces the old shared console password. */
 export async function consoleAuthed(): Promise<boolean> {
+  return !!(await consoleUser())
+}
+/** Same check as consoleAuthed; answers the signed-in admin's email (null = refused). */
+export async function consoleUser(): Promise<string | null> {
   const { supabaseServer } = await import('@/lib/supabase/server')
-  const { isAdmin, isAdminToken, bearerToken } = await import('@/lib/supabase/guard')
+  const { adminEmail, adminTokenEmail, bearerToken } = await import('@/lib/supabase/guard')
   const { headers } = await import('next/headers')
   const token = bearerToken((await headers()).get('authorization'))
-  if (token) return isAdminToken(token).catch(() => false)
-  return isAdmin(await supabaseServer()).catch(() => false)
+  if (token) return adminTokenEmail(token).catch(() => null)
+  return adminEmail(await supabaseServer()).catch(() => null)
 }

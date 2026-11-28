@@ -32,12 +32,16 @@ export const isAllowedEmail = (email: string | null | undefined) => {
 }
 
 export async function isAdmin(supabase: SupabaseClient): Promise<boolean> {
-  if (adminEmails().size === 0) return false
+  return !!(await adminEmail(supabase))
+}
+/** Same check as isAdmin; answers the admin's email (null = refused). */
+export async function adminEmail(supabase: SupabaseClient): Promise<string | null> {
+  if (adminEmails().size === 0) return null
   const { data, error } = await supabase.auth.getUser()
-  if (error || !data.user) return false
-  if (!isAllowedEmail(data.user.email)) return false
+  if (error || !data.user) return null
+  if (!isAllowedEmail(data.user.email)) return null
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
-  return aal?.currentLevel === 'aal2'
+  return aal?.currentLevel === 'aal2' ? data.user.email!.toLowerCase() : null
 }
 
 // The native Studio iPhone app can't hold a browser cookie, so it signs in with
@@ -46,20 +50,24 @@ export async function isAdmin(supabase: SupabaseClient): Promise<boolean> {
 // getUser() validates the token with Supabase, the email must be allow-listed,
 // and the token itself must carry aal2 (the second factor was completed).
 export async function isAdminToken(token: string): Promise<boolean> {
+  return !!(await adminTokenEmail(token))
+}
+/** Same check as isAdminToken; answers the admin's email (null = refused). */
+export async function adminTokenEmail(token: string): Promise<string | null> {
   const url = process.env.NEXT_PUBLIC_STUDIO_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_STUDIO_SUPABASE_KEY
-  if (adminEmails().size === 0 || !url || !key || !token) return false
+  if (adminEmails().size === 0 || !url || !key || !token) return null
   const { createClient } = await import('@supabase/supabase-js')
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   const { data, error } = await sb.auth.getUser(token)
-  if (error || !data.user) return false
-  if (!isAllowedEmail(data.user.email)) return false
+  if (error || !data.user) return null
+  if (!isAllowedEmail(data.user.email)) return null
   try {
     const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
     const claims = JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), '=')))
-    return claims.aal === 'aal2'
+    return claims.aal === 'aal2' ? data.user.email!.toLowerCase() : null
   } catch {
-    return false
+    return null
   }
 }
 

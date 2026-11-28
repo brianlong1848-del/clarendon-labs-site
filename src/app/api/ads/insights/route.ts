@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { consoleAuthed } from '@/lib/console'
+import { consoleAuthed, consoleUser } from '@/lib/console'
+import { sourceFrom, withAdContext } from '@/lib/ads/changeLog'
 import { supabaseServer } from '@/lib/supabase/server'
 import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { rest } from '@/lib/publish/store'
@@ -77,11 +78,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!(await consoleAuthed())) return NextResponse.json({ error: 'not authorised' }, { status: 401 })
+  const actor = await consoleUser()
+  if (!actor) return NextResponse.json({ error: 'not authorised' }, { status: 401 })
+  const source = sourceFrom(req.headers.get('x-studio-client'))
   const body = (await req.json().catch(() => ({}))) as Partial<ActionRequest>
   if (!body.kind || (body.platform !== 'tiktok' && body.platform !== 'meta') || !body.campaign_id) return NextResponse.json({ error: 'kind, platform and campaign_id are required.' }, { status: 400 })
   try {
-    const out = await runAction({ ...body, kind: body.kind, platform: body.platform, campaign_id: body.campaign_id, source: req.headers.get('x-studio-client') === 'ios' ? 'ios' : 'web' })
+    const out = await withAdContext({ actor, source }, () => runAction({ ...body, kind: body.kind!, platform: body.platform!, campaign_id: body.campaign_id!, source }))
     return NextResponse.json({ ok: true, ...out })
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 400 }) }
 }

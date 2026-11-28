@@ -24,6 +24,7 @@ import { pageFor, igFor, grantedPermissions, PUBLISH_APPS } from '@/lib/publish/
 import { rest } from '@/lib/publish/store'
 import type { AudiencePreset } from './presets'
 import { STORE_APPS, downloadLink } from './store'
+import { metaSetStatus } from './control'
 
 const G = 'https://graph.facebook.com/v22.0'  // v22+: Instagram ads use instagram_user_id
 const token = () => process.env.META_ACCESS_TOKEN
@@ -329,7 +330,7 @@ export async function promote(i: PromoteInput): Promise<Promotion> {
   } catch (e) {
     const msg = (e as Error).message
     // Don't leave a half-built, spending campaign behind.
-    if (patch.campaign_id) await post(patch.campaign_id, { status: 'PAUSED' }).catch(() => {})
+    if (patch.campaign_id) await metaSetStatus(patch.campaign_id, 'campaign', 'PAUSED', { app: i.appId, reason: 'promotion_cleanup' }).catch(() => {})
     await updatePromotion(row.id, { ...patch, status: 'failed', error: msg })
     throw new Error(msg)
   }
@@ -361,7 +362,7 @@ export async function setPromotionStatus(id: string, action: 'pause' | 'resume' 
   if (!p) throw new Error('Promotion not found.')
   if (!p.campaign_id) return updatePromotion(id, { status: action === 'resume' ? p.status : 'ended' })
   if (action === 'resume' && p.status === 'ended') throw new Error('This promotion was stopped; start a new one instead.')
-  await post(p.campaign_id, { status: action === 'resume' ? 'ACTIVE' : 'PAUSED' })
+  await metaSetStatus(p.campaign_id, 'campaign', action === 'resume' ? 'ACTIVE' : 'PAUSED', { app: p.app_id, reason: `promotion_${action}` })
   return updatePromotion(id, { status: action === 'pause' ? 'paused' : action === 'resume' ? 'active' : 'ended' })
 }
 
@@ -371,7 +372,7 @@ export async function clearPromotion(id: string) {
   const p = await getPromotion(id)
   if (!p) throw new Error('Promotion not found.')
   if (p.status === 'active' || p.status === 'paused' || p.status === 'creating') throw new Error('Stop it first, then clear it.')
-  if (p.campaign_id && p.status === 'failed') await post(p.campaign_id, { status: 'ARCHIVED' }).catch(() => {})
+  if (p.campaign_id && p.status === 'failed') await metaSetStatus(p.campaign_id, 'campaign', 'ARCHIVED', { app: p.app_id, reason: 'promotion_clear' }).catch(() => {})
   await rest(`studio_promotions?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ hidden: true, updated_at: new Date().toISOString() }) })
 }
 

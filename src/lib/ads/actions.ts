@@ -11,8 +11,10 @@
 // is approved — the error comes back in words, never swallowed.
 
 import { tiktokAdvertiserId, tiktokCall } from '@/lib/analytics/tiktok'
-import { LIMITS, getPromotion, metaCampaignInfo, metaGet, metaPost, promote, setPromotionStatus, type Promotion } from './meta'
-import { TT_LIMITS, campaignToken, duplicateTikTokAsTraffic, setCampaignStatus, setTikTokPromotionStatus } from './tiktok'
+import { LIMITS, getPromotion, metaCampaignInfo, metaGet, promote, setPromotionStatus, type Promotion } from './meta'
+import { TT_LIMITS, campaignToken, duplicateTikTokAsTraffic, setTikTokPromotionStatus } from './tiktok'
+import { metaSetBudget, metaSetStatus, tiktokSetBudget, tiktokSetStatus } from './control'
+import { adContext } from './changeLog'
 import { getPost, insertPost, rest } from '@/lib/publish/store'
 import { captionsConfigured, writeCaptions } from '@/lib/publish/captions'
 import { bestSlots, heatFor } from '@/lib/publish/timing'
@@ -31,6 +33,7 @@ export type ActionRequest = {
   options?: { budget_cents?: number; pause_original?: boolean; dry_run?: boolean }
   /** Ids the card carried (logged as source_ids). */
   source_ids?: Record<string, unknown>
+  /** web | studio (set by the route from x-studio-client, never by the client body). */
   source?: string
 }
 export type ActionResult = { message: string; result_ids?: Record<string, unknown>; dry_run?: boolean; payloads?: Record<string, unknown>; notes?: string[] }
@@ -56,7 +59,8 @@ async function logAction(r: ActionRequest, status: ActionLog['status'], result?:
   await rest('studio_ad_actions', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
     app: r.app_id ?? null, platform: r.platform, action_type: r.kind, campaign_id: r.campaign_id,
     source_ids: { ...(r.source_ids ?? {}), promotion_id: r.promotion_id, options: r.options, amount_cents: r.amount_cents },
-    result_ids: result?.result_ids ?? (result?.payloads ? { payloads: result.payloads } : null), status, error: error ?? null, source: r.source ?? 'web',
+    result_ids: result?.result_ids ?? (result?.payloads ? { payloads: result.payloads } : null), status, error: error ?? null, source: r.source ?? adContext().source,
+    actor: adContext().actor,
   }) }).catch((e) => console.warn('[actions] log failed:', (e as Error).message))
 }
 
@@ -92,10 +96,10 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
       if (promo) {
         await (r.platform === 'meta' ? setPromotionStatus(promo.id, action) : setTikTokPromotionStatus(promo.id, action))
       } else if (r.platform === 'meta') {
-        await metaPost(r.campaign_id, { status: action === 'pause' ? 'PAUSED' : 'ACTIVE' })
+        await metaSetStatus(r.campaign_id, 'campaign', action === 'pause' ? 'PAUSED' : 'ACTIVE', { app: r.app_id, reason: action })
       } else {
         if (!advertiserId) throw new Error('No TikTok ad account id for this app.')
-        await setCampaignStatus(advertiserId, r.campaign_id, action === 'pause' ? 'DISABLE' : 'ENABLE')
+        await tiktokSetStatus(advertiserId, r.campaign_id, 'campaign', action === 'pause' ? 'DISABLE' : 'ENABLE', { app: r.app_id, reason: action })
       }
       return { message: action === 'pause' ? 'Paused. Resume it here or in Ads Manager.' : 'Resumed.', result_ids: { campaign_id: r.campaign_id, status: action === 'pause' ? 'paused' : 'active' } }
     }
@@ -107,7 +111,7 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
         const current = info?.daily_budget_cents
         if (current) {
           const next = clamp(r.amount_cents ?? Math.round(current * factor), LIMITS.minDailyCents, LIMITS.maxDailyCents)
-          await metaPost(r.campaign_id, { daily_budget: String(next) })
+          await metaSetBudget(r.campaign_id, 'campaign', next, { from: current, app: r.app_id, reason: r.kind })
           return { message: `Daily budget ${usd(current)} → ${usd(next)}.`, result_ids: { campaign_id: r.campaign_id, daily_budget_cents: next } }
         }
         const sets = (await metaGet(`${r.campaign_id}/adsets`, { fields: 'id,name,daily_budget', limit: '50' })).data as { id: string; name: string; daily_budget?: string }[]
@@ -117,7 +121,7 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
         for (const s of withBudget) {
           const cur = Number(s.daily_budget)
           const next = clamp(Math.round(cur * factor), LIMITS.minDailyCents, LIMITS.maxDailyCents)
-          await metaPost(s.id, { daily_budget: String(next) })
+          await metaSetBudget(s.id, 'adset', next, { from: cur, app: r.app_id, campaign_id: r.campaign_id, reason: r.kind })
           changes.push(`${s.name}: ${usd(cur)} → ${usd(next)}`); ids[s.id] = next
         }
         return { message: `Ad set budget${changes.length > 1 ? 's' : ''} ${changes.join('; ')}.`, result_ids: { adsets: ids } }
@@ -128,7 +132,7 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
       if (c?.budget_mode === 'BUDGET_MODE_DAY' && Number(c.budget) > 0) {
         const cur = Math.round(Number(c.budget) * 100)
         const next = clamp(r.amount_cents ?? Math.round(cur * factor), TT_LIMITS.minDailyCents, TT_LIMITS.maxDailyCents)
-        await tiktokCall('/campaign/budget/update/', { method: 'POST', body: { advertiser_id: advertiserId, campaign_id: r.campaign_id, budget: next / 100 } })
+        await tiktokSetBudget(advertiserId, r.campaign_id, 'campaign', next, { from: cur, app: r.app_id, reason: r.kind })
         return { message: `Daily budget ${usd(cur)} → ${usd(next)}.`, result_ids: { campaign_id: r.campaign_id, daily_budget_cents: next } }
       }
       const groups = await tiktokCall('/adgroup/get/', { query: { advertiser_id: advertiserId, filtering: JSON.stringify({ campaign_ids: [r.campaign_id] }), fields: JSON.stringify(['adgroup_id', 'adgroup_name', 'budget', 'budget_mode']) } })
@@ -138,7 +142,7 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
       for (const g of daily) {
         const cur = Math.round(Number(g.budget) * 100)
         const next = clamp(Math.round(cur * factor), TT_LIMITS.minDailyCents, TT_LIMITS.maxDailyCents)
-        await tiktokCall('/adgroup/budget/update/', { method: 'POST', body: { advertiser_id: advertiserId, adgroup_id: g.adgroup_id, budget: next / 100, budget_mode: 'BUDGET_MODE_DAY' } })
+        await tiktokSetBudget(advertiserId, String(g.adgroup_id), 'adgroup', next, { from: cur, app: r.app_id, campaign_id: r.campaign_id, reason: r.kind })
         changes.push(`${g.adgroup_name}: ${usd(cur)} → ${usd(next)}`); ids[g.adgroup_id] = next
       }
       return { message: `Ad group budget${changes.length > 1 ? 's' : ''} ${changes.join('; ')}.`, result_ids: { adgroups: ids } }
@@ -170,10 +174,10 @@ async function execute(r: ActionRequest): Promise<ActionResult> {
       // DEAD_DAYS+), so nothing of value goes with it. Both platforms keep the
       // spend history of deleted campaigns in their reports.
       if (r.platform === 'meta') {
-        await metaPost(r.campaign_id, { status: 'DELETED' })
+        await metaSetStatus(r.campaign_id, 'campaign', 'DELETED', { app: r.app_id, reason: 'delete_campaign' })
       } else {
         if (!advertiserId) throw new Error('No TikTok ad account id for this app.')
-        await tiktokCall('/campaign/status/update/', { method: 'POST', body: { advertiser_id: advertiserId, campaign_ids: [r.campaign_id], operation_status: 'DELETE' } })
+        await tiktokSetStatus(advertiserId, r.campaign_id, 'campaign', 'DELETE', { app: r.app_id, reason: 'delete_campaign' })
       }
       return { message: 'Deleted. It can’t switch back on now.', result_ids: { campaign_id: r.campaign_id, status: 'deleted' } }
     }

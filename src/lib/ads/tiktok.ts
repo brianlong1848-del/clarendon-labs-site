@@ -26,6 +26,7 @@ import { handleFits } from '@/lib/publish/ownership'
 import { tiktokAdvertiserId, tiktokCall, tiktokReport, tiktokStatusWord, tiktokToken, tiktokReviewInfo } from '@/lib/analytics/tiktok'
 import { LIMITS as META_LIMITS, KID_APPS, type Promotion } from './meta'
 import { STORE_APPS } from './store'
+import { tiktokSetStatus } from './control'
 
 export const bcId = () => process.env.TIKTOK_BC_ID || ''
 
@@ -369,7 +370,7 @@ export async function promoteTikTok(i: TikTokPromoteInput): Promise<Promotion> {
   } catch (e) {
     const msg = (e as Error).message
     // Never leave a half-built campaign spending.
-    if (patch.campaign_id) await setCampaignStatus(advertiserId, patch.campaign_id, 'DISABLE').catch(() => {})
+    if (patch.campaign_id) await setCampaignStatus(advertiserId, patch.campaign_id, 'DISABLE', { app: i.appId, reason: 'promotion_cleanup' }).catch(() => {})
     await updatePromotion(row.id, { ...patch, status: 'failed', error: msg })
     throw new Error(msg)
   }
@@ -383,8 +384,9 @@ export function describeAudience(a: TikTokAudience) {
   return `${where} ${ages}${ints}${tags}`.trim()
 }
 
-export const setCampaignStatus = (advertiserId: string, campaignId: string, operation: 'ENABLE' | 'DISABLE') =>
-  tiktokCall('/campaign/status/update/', { method: 'POST', body: { advertiser_id: advertiserId, campaign_ids: [campaignId], operation_status: operation } })
+/** Logged (./control.ts). */
+export const setCampaignStatus = (advertiserId: string, campaignId: string, operation: 'ENABLE' | 'DISABLE', m: { app?: string | null; reason?: string } = {}) =>
+  tiktokSetStatus(advertiserId, campaignId, 'campaign', operation, m)
 
 export async function setTikTokPromotionStatus(id: string, action: 'pause' | 'resume' | 'stop') {
   const p = await getPromotion(id)
@@ -392,7 +394,7 @@ export async function setTikTokPromotionStatus(id: string, action: 'pause' | 're
   const advertiserId = tiktokAdvertiserId(p.app_id)
   if (!p.campaign_id || !advertiserId) return updatePromotion(id, { status: action === 'resume' ? p.status : 'ended' })
   if (action === 'resume' && p.status === 'ended') throw new Error('This promotion was stopped; start a new one instead.')
-  await setCampaignStatus(advertiserId, p.campaign_id, action === 'resume' ? 'ENABLE' : 'DISABLE')
+  await setCampaignStatus(advertiserId, p.campaign_id, action === 'resume' ? 'ENABLE' : 'DISABLE', { app: p.app_id, reason: `promotion_${action}` })
   return updatePromotion(id, { status: action === 'pause' ? 'paused' : action === 'resume' ? 'active' : 'ended' })
 }
 
@@ -551,12 +553,12 @@ export async function duplicateTikTokAsTraffic(i: DuplicateTrafficInput): Promis
     patch.adset_id = String(g.adgroup_id)
     const a = await tiktokCall('/ad/create/', { method: 'POST', body: { ...ad, adgroup_id: patch.adset_id } })
     patch.ad_id = String(a.ad_ids?.[0] ?? a.ad_id ?? '')
-    if (pause_original) await tiktokCall('/campaign/status/update/', { method: 'POST', body: pause_original })
+    if (pause_original) await tiktokSetStatus(advertiserId, i.campaignId, 'campaign', 'DISABLE', { app: i.appId, reason: 'duplicate_pause_original' })
     await updatePromotion(promo.id, { ...patch, status: 'active', error: null })
     return { dry_run: false, payloads, notes, result_ids: { campaign_id: patch.campaign_id, adgroup_id: patch.adset_id, ad_id: patch.ad_id, promotion_id: promo.id } }
   } catch (e) {
     const msg = (e as Error).message
-    if (patch.campaign_id) await setCampaignStatus(advertiserId, patch.campaign_id, 'DISABLE').catch(() => {})
+    if (patch.campaign_id) await setCampaignStatus(advertiserId, patch.campaign_id, 'DISABLE', { app: i.appId, reason: 'duplicate_cleanup' }).catch(() => {})
     await updatePromotion(promo.id, { ...patch, status: 'failed', error: msg }).catch(() => {})
     throw new Error(msg)
   }

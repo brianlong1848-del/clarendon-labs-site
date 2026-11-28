@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { consoleAuthed } from '@/lib/console'
+import { consoleAuthed, consoleUser } from '@/lib/console'
+import { sourceFrom, withAdContext } from '@/lib/ads/changeLog'
 import { getPost } from '@/lib/publish/store'
 import {
   adsStatus, checkPromote, DEFAULT_AUDIENCE, estimateReach, GOALS, listPromotions, promote, promotionResults,
@@ -57,7 +58,12 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!(await consoleAuthed())) return deny()
+  const actor = await consoleUser()
+  if (!actor) return deny()
+  return withAdContext({ actor, source: sourceFrom(req.headers.get('x-studio-client')) }, () => postInner(req))
+}
+
+async function postInner(req: Request) {
   const body = await req.json().catch(() => null)
   if (!body) return bad('Expected JSON.')
 
@@ -99,7 +105,12 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  if (!(await consoleAuthed())) return deny()
+  const actor = await consoleUser()
+  if (!actor) return deny()
+  return withAdContext({ actor, source: sourceFrom(req.headers.get('x-studio-client')) }, () => patchInner(req))
+}
+
+async function patchInner(req: Request) {
   const u = new URL(req.url)
   const id = u.searchParams.get('id'), action = u.searchParams.get('action')
   try {
