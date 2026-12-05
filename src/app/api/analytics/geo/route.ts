@@ -5,6 +5,8 @@ import { fetchAppStore } from '@/lib/analytics/appstore'
 import { fetchAudience } from '@/lib/analytics/audience'
 import { fetchPlayCached, playConfigured } from '@/lib/analytics/googleplay'
 import { PLAY_PACKAGE_IDS } from '@/lib/ads/store'
+import { studioDb } from '@/lib/money/studioDb'
+import { adTotals, normRegion, resolveAdRegions, type RegionTotalRow } from '@/lib/ads/regionMatch'
 
 // ─── /api/analytics/geo ──────────────────────────────────────────────────────
 //
@@ -17,19 +19,32 @@ import { PLAY_PACKAGE_IDS } from '@/lib/ads/store'
 //                                breakdown
 //
 // Apple only reports sales by storefront country — never by state — so the
-// sub-country layer comes from sources that do know: Instagram follower
-// cities today, and ad-platform region reports once Meta/TikTok ads run
-// (reported as `ads.status` until then). Every layer says where it came from.
+// sub-country layer comes from sources that do know, kept apart and each
+// labelled with where it came from:
+//   `regions`     — Instagram follower cities
+//   `ads.regions` — ad-platform delivery reports (Meta, TikTok, Apple Ads) from
+//                   ad_spend_region, all time: spend + installs per region and
+//                   the map shapes each one shades (2026-12-05)
+// `ads.totals` is the country's ad spend + installs per platform (the "Ad
+// results" tile). Everything under `ads` except status + note is optional, so
+// Studio builds that predate it keep decoding.
 // Region shapes live in /public/geo so both clients draw identical maps.
 
 export const dynamic = 'force-dynamic'
 
 type Feature = { properties: { c: string; n: string; t?: string } }
 
-const norm = (s: string) =>
-  s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/\b(state|province|prefecture|region|oblast|county|department|of)\b/g, '')
-    .replace(/[^a-z0-9]+/g, ' ').trim()
+const norm = normRegion
+const usd = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+const ADS_LABEL = 'From ads only — Apple and Google report organic downloads by country, not region'
+
+/** ad_spend_region totals for one app (or every app), one country or all. */
+async function adRows(app: string, country: string | null): Promise<RegionTotalRow[] | null> {
+  const db = studioDb()
+  if (!db) return null
+  const res = await db.rpc<RegionTotalRow[]>('ad_region_totals', { p_owner: db.owner, p_app: app === 'all' ? null : app, p_country: country })
+  return res.ok ? res.data ?? [] : null
+}
 
 export async function GET(req: Request) {
   if (!(await consoleAuthed())) return NextResponse.json({ error: 'not authorised' }, { status: 401 })
@@ -78,9 +93,17 @@ export async function GET(req: Request) {
     })(),
     cities: audiences.flatMap((a) => a.cities),
   }
-  const ads = { status: 'not_connected' as const, note: 'Region-level results appear here once Meta or TikTok ads run for this app.' }
+  const adData = await adRows(app.id, country)
 
   if (!country) {
+    // Ad spend + installs per country (whole-country rows), all time.
+    const adCountries = Array.from(new Set((adData ?? []).map((r) => r.country))).filter((c) => c !== 'ZZ').map((code) => {
+      const t = adTotals(adData!.filter((r) => r.country === code))
+      return { code, spendCents: t.spendCents, installs: t.installs, spendCents30d: t.spendCents30d, installs30d: t.installs30d }
+    }).filter((c) => c.spendCents > 0 || c.installs > 0).sort((a, b) => b.spendCents - a.spendCents)
+    const ads = adCountries.length
+      ? { status: 'ok' as const, note: `Ads have run in ${adCountries.length} ${adCountries.length === 1 ? 'country' : 'countries'}. Open a country for its regions.`, countries: adCountries }
+      : { status: adData ? 'none' as const : 'not_connected' as const, note: 'Region-level results appear here once Meta, TikTok or Apple ads run for this app.' }
     const byCode = new Map<string, { code: string; installs: number; proceeds: number; followers: number; appStoreInstalls: number; playInstalls: number }>()
     const row = (code: string) => {
       if (!byCode.has(code)) byCode.set(code, { code, installs: 0, proceeds: 0, followers: 0, appStoreInstalls: 0, playInstalls: 0 })
@@ -123,6 +146,31 @@ export async function GET(req: Request) {
   const followersInCountry = audience.countries.find((c) => c.code === country)?.followers ?? 0
   const types = features.map((f) => f.properties.t).filter(Boolean) as string[]
   const regionType = types.sort((a, b) => types.filter((t) => t === b).length - types.filter((t) => t === a).length)[0] ?? 'Region'
+
+  // Ad results for this country: totals per platform (the tile) and regions
+  // (the card + the shaded map), all time, from the ad platforms' own reports.
+  const totals = adTotals(adData ?? [])
+  const adRegions = resolveAdRegions(country, adData ?? [], features.map((f) => f.properties))
+  const hasAds = totals.spendCents > 0 || totals.installs > 0 || totals.impressions > 0
+  // The UK's ad regions are its four nations, whatever the map's shapes are called.
+  const adRegionType = adRegions.some((r) => /^GB-(ENG|SCT|WLS|NIR)$/.test(r.code)) ? 'Nation' : regionType
+  const adNotes: string[] = []
+  const regionPlatforms = new Set(adRegions.flatMap((r) => r.platforms))
+  if (regionPlatforms.has('meta')) adNotes.push('Meta reports spend by region but not installs, so Meta installs count toward the country total only.')
+  const unassigned = Math.max(0, totals.spendCents - adRegions.reduce((t, r) => t + r.spendCents, 0))
+  if (hasAds && adRegions.length && unassigned >= 100) adNotes.push(`${usd(unassigned)} of the spend here has no region in the platforms' reports.`)
+  for (const p of totals.platforms) if (!regionPlatforms.has(p.platform) && p.spendCents > 0) adNotes.push(`${p.platform === 'apple' ? 'Apple Ads' : p.platform === 'meta' ? 'Meta' : 'TikTok'} returned no region rows for this country.`)
+  const ads = hasAds ? {
+    status: 'ok' as const,
+    note: `Ads here: ${usd(totals.spendCents)} spent, ${totals.installs.toLocaleString('en-US')} installs, all time.`,
+    label: ADS_LABEL, window: 'all' as const, regionType: adRegionType,
+    totals, regions: adRegions, notes: adNotes,
+  } : {
+    status: adData ? 'none' as const : 'not_connected' as const,
+    note: 'No ads have run here for this app yet.',
+    label: ADS_LABEL, window: 'all' as const, regionType: adRegionType,
+    totals, regions: [], notes: [],
+  }
 
   return NextResponse.json({
     app: app.id,

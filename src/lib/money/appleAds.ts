@@ -163,3 +163,6 @@ export async function appleCampaignDays(start: string, end: string, opts: { incl
   }
   return out
 }
+
+// For the region sync (src/lib/ads/regions.ts), which runs its own grouped reports.
+export { call as appleAdsCall, orgIds as appleAdsOrgIds }

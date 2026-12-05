@@ -21,6 +21,10 @@
       "schedule": "20 11 * * *"
     },
     {
+      "path": "/api/cron/ad-spend-region",
+      "schedule": "35 11 * * *"
+    },
+    {
       "path": "/api/cron/ad-insights",
       "schedule": "0 13 * * 1"
     },

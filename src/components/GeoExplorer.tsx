@@ -10,6 +10,10 @@ import { GeoMap } from '@/components/GeoMap'
 // into its states/provinces. Used on /analytics (studio-wide) and on
 // /analytics/<app>. The Studio iOS app's AppMapSection is the twin — both
 // read /api/analytics/geo.
+//
+// Inside a country two sources are shown, never mixed: ad results by region
+// (ad_spend_region, from the ad platforms' reports — these shade the map when
+// there are any) and Instagram follower cities.
 
 type Metric = 'installs' | 'proceeds' | 'followers'
 type CountryRow = { code: string; installs: number; proceeds: number; followers: number }
@@ -19,8 +23,15 @@ type GeoCountry = {
   country: string; regionType: string
   appStore: { installs: number; proceeds: number }
   instagram: { status: string; followers: number }
-  regions: Region[]; ads: { note: string }
+  regions: Region[]
+  ads: {
+    status?: string; note: string; label?: string; regionType?: string; notes?: string[]
+    totals?: { spendCents: number; installs: number; spendCents30d: number; installs30d: number; firstDay: string | null; lastDay: string | null; platforms: { platform: string; spendCents: number; installs: number }[] }
+    regions?: AdRegion[]
+  }
 }
+type AdRegion = { code: string; name: string; spendCents: number; installs: number; impressions: number; platforms: string[]; shapes: string[] }
+const PLATFORM: Record<string, string> = { meta: 'Meta', tiktok: 'TikTok', apple: 'Apple Ads' }
 
 const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const num = (n: number) => n.toLocaleString('en-US')
@@ -58,6 +69,12 @@ export function GeoExplorer({ pw, app, accent = C.mint, title }: { pw: string; a
   const total = rows.reduce((n, c) => n + c[metric], 0)
   const fmt = metric === 'proceeds' ? money : num
   const label: React.CSSProperties = { fontFamily: C.mono, fontSize: 10.5, letterSpacing: '.14em', textTransform: 'uppercase', color: C.soft }
+  const adRegions = detail?.ads.regions ?? []
+  const adTotals = detail?.ads.totals
+  const hasAds = !!adTotals && (adTotals.spendCents > 0 || adTotals.installs > 0)
+  // One value per map shape: a UK nation shades every authority inside it.
+  const adShapeValues = useMemo(() => adRegions.flatMap((r) => r.shapes.map((code) => ({ code, value: r.spendCents / 100 }))), [adRegions])
+  const adsOnMap = adShapeValues.length > 0
   const empty = metric === 'followers'
     ? world?.audienceStatus === 'too_small' ? 'Instagram shares follower locations once an account passes 100 followers.'
       : world?.audienceStatus === 'not_connected' ? 'Instagram isn’t connected yet.' : 'No audience location data yet.'
@@ -84,7 +101,9 @@ export function GeoExplorer({ pw, app, accent = C.mint, title }: { pw: string; a
       </div>
       <p style={{ fontSize: 12.5, color: C.soft, margin: '6px 0 16px' }}>
         {country
-          ? `${detail ? plural(detail.regionType) : 'Regions'} shaded by Instagram followers. Apple only reports downloads and money per country.`
+          ? adsOnMap
+            ? `${plural(detail?.ads.regionType ?? detail?.regionType ?? 'Region')} shaded by ad spend, all time. Apple and Google report downloads and money per country only.`
+            : `${detail ? plural(detail.regionType) : 'Regions'} shaded by Instagram followers. Apple only reports downloads and money per country.`
           : `${METRICS.find((m) => m.key === metric)!.hint}${world?.reportDate ? ` · through ${world.reportDate}` : ''} · click a country to zoom in`}
       </p>
       {error && <p style={{ color: C.red, fontSize: 13 }}>{error}</p>}
@@ -92,8 +111,8 @@ export function GeoExplorer({ pw, app, accent = C.mint, title }: { pw: string; a
       <div className="geo-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 280px', gap: 22, alignItems: 'start' }}>
         <GeoMap
           scope={country ?? 'world'} accent={accent} height={country ? 420 : 380}
-          values={country ? (detail?.regions ?? []).map((r) => ({ code: r.code, value: r.followers })) : (world?.countries ?? []).map((c) => ({ code: c.code, value: c[metric] }))}
-          format={country ? (n) => `${num(n)} followers` : fmt}
+          values={country ? (adsOnMap ? adShapeValues : (detail?.regions ?? []).map((r) => ({ code: r.code, value: r.followers }))) : (world?.countries ?? []).map((c) => ({ code: c.code, value: c[metric] }))}
+          format={country ? (adsOnMap ? (n) => `${money(n)} ad spend` : (n) => `${num(n)} followers`) : fmt}
           onSelect={country ? undefined : (code) => setCountry(code)}
         />
         <aside style={{ display: 'grid', gap: 10 }}>
@@ -117,13 +136,45 @@ export function GeoExplorer({ pw, app, accent = C.mint, title }: { pw: string; a
                 <div><div style={label}>Downloads</div><div style={{ fontFamily: C.serif, fontSize: 22, fontWeight: 900 }}>{num(detail.appStore.installs)}</div></div>
                 <div><div style={label}>Money</div><div style={{ fontFamily: C.serif, fontSize: 22, fontWeight: 900 }}>{money(detail.appStore.proceeds)}</div></div>
                 <div><div style={label}>IG followers</div><div style={{ fontFamily: C.serif, fontSize: 22, fontWeight: 900 }}>{num(detail.instagram.followers)}</div></div>
-                <div><div style={label}>Ad results</div><div style={{ fontSize: 13, color: C.soft, marginTop: 6 }}>No ads yet</div></div>
+                <div>
+                  <div style={label}>Ad results</div>
+                  {hasAds ? (
+                    <div title={adTotals!.platforms.map((p) => `${PLATFORM[p.platform] ?? p.platform} ${money(p.spendCents / 100)} · ${num(p.installs)} installs`).join('\n')}>
+                      <div style={{ fontFamily: C.serif, fontSize: 22, fontWeight: 900 }}>{money(adTotals!.spendCents / 100)}</div>
+                      <div style={{ fontSize: 12, color: C.soft }}>{num(adTotals!.installs)} {adTotals!.installs === 1 ? 'install' : 'installs'} · all time</div>
+                      <div style={{ fontSize: 12, color: C.soft }}>{adTotals!.spendCents30d > 0 ? `${money(adTotals!.spendCents30d / 100)} in the last 30 days` : 'none in the last 30 days'}</div>
+                    </div>
+                  ) : <div style={{ fontSize: 13, color: C.soft, marginTop: 6 }}>No ads yet</div>}
+                </div>
               </div>
               <div style={{ height: 1, background: C.rule, margin: '4px 0' }} />
-              <div style={label}>By {detail.regionType.toLowerCase()}</div>
+              <div style={label}>By {(detail.ads.regionType ?? detail.regionType).toLowerCase()}</div>
+              <p style={{ fontSize: 12, color: C.soft, lineHeight: 1.45, margin: 0 }}>{detail.ads.label ?? 'From ads only — Apple and Google report organic downloads by country, not region'}</p>
+              {adRegions.length === 0 ? (
+                <p style={{ fontSize: 13, color: C.soft, lineHeight: 1.5, margin: 0 }}>
+                  {hasAds ? 'The ad platforms gave no region breakdown for this country.' : 'No ads have run here yet.'}
+                </p>
+              ) : (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', columnGap: 12, rowGap: 7, alignItems: 'baseline', fontSize: 13.5 }}>
+                    <span /><span style={{ ...label, fontSize: 9.5, textAlign: 'right' }}>Installs</span><span style={{ ...label, fontSize: 9.5, textAlign: 'right' }}>Spend</span>
+                    {adRegions.slice(0, 12).map((r, i) => (
+                      <div key={r.code} title={r.platforms.map((p) => PLATFORM[p] ?? p).join(' + ')} style={{ display: 'contents' }}>
+                        <span style={{ fontWeight: i === 0 ? 800 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                        <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(r.installs)}</span>
+                        <span style={{ fontFamily: C.serif, fontWeight: 800, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{money(r.spendCents / 100)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {adRegions.length > 12 && <p style={{ fontSize: 12, color: C.soft, margin: 0 }}>+ {adRegions.length - 12} more with less spend</p>}
+                  {(detail.ads.notes ?? []).map((n) => <p key={n} style={{ fontSize: 12, color: C.soft, lineHeight: 1.45, margin: 0 }}>{n}</p>)}
+                </>
+              )}
+              <div style={{ height: 1, background: C.rule, margin: '4px 0' }} />
+              <div style={label}>Instagram followers by {detail.regionType.toLowerCase()}</div>
               {detail.regions.length === 0 ? (
-                <p style={{ fontSize: 13, color: C.soft, lineHeight: 1.5 }}>
-                  {detail.instagram.status === 'too_small' ? 'Instagram shares follower cities once an account passes 100 followers. ' : 'No follower cities here yet. '}{detail.ads.note}
+                <p style={{ fontSize: 13, color: C.soft, lineHeight: 1.5, margin: 0 }}>
+                  {detail.instagram.status === 'too_small' ? 'Instagram shares follower cities once an account passes 100 followers.' : 'No follower cities here yet.'}
                 </p>
               ) : detail.regions.slice(0, 12).map((r) => (
                 <div key={r.code} title={r.cities.map((c) => `${c.name} ${c.followers}`).join(' · ')} style={{ display: 'flex', fontSize: 13.5 }}>
