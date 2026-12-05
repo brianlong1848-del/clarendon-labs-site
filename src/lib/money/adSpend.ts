@@ -3,14 +3,15 @@
 // SERVER ONLY. TikTok Business API (Integrated Report, campaign × day), using
 // the same TIKTOK_ACCESS_TOKEN as /analytics and each app's
 // <APP>_TIKTOK_ADVERTISER_ID. Rows land in ad_spend (clarendon-studio).
-// Meta plugs in here later with the same row shape.
+// Meta (src/lib/ads/meta.ts) and Apple Ads (src/lib/money/appleAds.ts, platform
+// 'apple', 2026-12-05) write the same row shape.
 //
 // Installs: TikTok reports SKAdNetwork installs separately from its own
 // attributed installs; we take the attributed figure and fall back to SKAN
 // when it's zero, so the two are never added together. Same for purchase value.
 
 export type CampaignDay = {
-  platform: 'tiktok' | 'meta'
+  platform: 'tiktok' | 'meta' | 'apple'
   advertiser_id: string
   campaign_id: string
   campaign_name: string | null

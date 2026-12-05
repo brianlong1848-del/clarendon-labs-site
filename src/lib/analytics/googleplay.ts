@@ -33,6 +33,9 @@ export type PlayMetrics = {
   /** The last ~35 days ending on reportDate, zeros filled — the Console / Calendar window. */
   series: PlayDay[]
   otherCurrencies: string[]
+  /** Non-USD sales per day and currency (estimated proceeds in that currency, refunds subtracted).
+   *  Not in `proceeds` above; the revenue sync (src/lib/money/playRevenue.ts) converts them to USD. */
+  foreign?: { date: string; currency: string; amount: number; units: number }[]
   /** reportDate alone, and the 30 days ending on it. */
   day: PlayTally
   last30: PlayTally & { days: number }
@@ -275,11 +278,20 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
   const byDate = new Map<string, number>()
   for (const d of inst.flat()) byDate.set(d.date, d.installs)
   const proceeds = new Map<string, number>(), units = new Map<string, number>(), other = new Set<string>()
+  const foreignBy = new Map<string, { date: string; currency: string; amount: number; units: number }>()
   let newestSale: string | null = null
   for (const r of sales.flat()) {
     if (r.date <= today && (!newestSale || r.date > newestSale)) newestSale = r.date
     if (r.pkg !== pkg) continue
-    if (r.currency !== 'USD') { other.add(r.currency); continue }
+    if (r.currency !== 'USD') {
+      other.add(r.currency)
+      // SaleRow.usd holds the amount in the sale currency here (no conversion in the parser).
+      const k = `${r.date}|${r.currency}`
+      const f = foreignBy.get(k) ?? { date: r.date, currency: r.currency, amount: 0, units: 0 }
+      f.amount += r.usd; f.units += r.sign
+      foreignBy.set(k, f)
+      continue
+    }
     proceeds.set(r.date, (proceeds.get(r.date) ?? 0) + r.usd)
     units.set(r.date, (units.get(r.date) ?? 0) + r.sign)
   }
@@ -313,6 +325,7 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
   const sameDayLastYear = `${prevYear}${reportDate.slice(4)}`
   return {
     reportDate, series, otherCurrencies: [...other],
+    foreign: [...foreignBy.values()].sort((a, b) => a.date.localeCompare(b.date)),
     day: tally(daily.slice(-1)),
     last30: { ...tally(last30), days: last30.length },
     daily,

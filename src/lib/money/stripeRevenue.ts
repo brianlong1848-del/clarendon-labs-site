@@ -22,8 +22,12 @@
 // (external_ref 'test', is_test true). The Money views skip those, so they're
 // on the books for reference but never count as customer revenue.
 //
-// Non-USD balance transactions are reported back, not written — same rule as
-// ascRevenue.ts.
+// Non-USD balance transactions (a balance held in another currency; a foreign
+// card paying a USD price settles in USD and needs nothing) are converted to USD
+// at the day's rate, with the original amounts kept in `fx` — same rule as
+// ascRevenue.ts (2026-12-05). A currency with no rate is reported, not written.
+
+import { toUsd, ZERO_DECIMAL, type FxPart } from '@/lib/money/fx'
 
 const API = 'https://api.stripe.com/v1'
 
@@ -38,6 +42,7 @@ export type StripeRevenueRow = {
   units: number
   external_ref: '' | 'test'
   is_test: boolean
+  fx: FxPart[] | null
 }
 
 type Obj = Record<string, unknown>
@@ -110,6 +115,7 @@ export async function stripeRevenueRows(owner: string, days: number) {
 
   const agg = new Map<string, StripeRevenueRow>()
   const other = new Set<string>()
+  const converted = new Set<string>()
   const skipped: Record<string, number> = {}
   const tests: { period: string; app_slug: string; gross_cents: number; proceeds_cents: number }[] = []
   for (const t of txns) {
@@ -118,25 +124,41 @@ export async function stripeRevenueRows(owner: string, days: number) {
     const isRefund = type === 'refund' || type === 'payment_refund'
     if (!isCharge && !isRefund) { skipped[type] = (skipped[type] ?? 0) + 1; continue }
     const cur = str(t.currency).toUpperCase()
-    if (cur !== 'USD') { other.add(cur); continue }
+    const period = new Date(Number(t.created) * 1000).toISOString().slice(0, 10)
+    let amountCents = Number(t.amount), netCents = Number(t.net)
+    let part: FxPart | null = null
+    if (cur !== 'USD') {
+      const div = ZERO_DECIMAL.has(cur) ? 1 : 100
+      const [a, nt] = await Promise.all([toUsd(Number(t.amount) / div, cur, period), toUsd(Number(t.net) / div, cur, period)])
+      if (!a || !nt) { other.add(cur); continue }
+      converted.add(cur)
+      amountCents = Math.round(a.usd * 100); netCents = Math.round(nt.usd * 100)
+      part = { currency: cur, amount: Number(t.net) / div, usd: nt.usd, units: isCharge ? 1 : 0, rate_day: nt.rate.rateDay, rate: nt.rate.perUsd }
+    }
     const src = (typeof t.source === 'object' && t.source ? t.source : {}) as Obj
     const charge = isCharge ? src : await chargeOf(str(src.charge))
     const sale = classify(charge, str(src.payment_intent) || str(charge?.payment_intent))
-    const period = new Date(Number(t.created) * 1000).toISOString().slice(0, 10)
     const k = `${sale.app}|${period}|${sale.test}`
     const row = agg.get(k) ?? {
       owner_id: owner, source: 'stripe', app_slug: sale.app, period, gross_cents: 0, proceeds_cents: 0,
-      currency: 'USD', units: 0, external_ref: sale.test ? 'test' : '', is_test: sale.test,
+      currency: 'USD', units: 0, external_ref: sale.test ? 'test' : '', is_test: sale.test, fx: null,
     } satisfies StripeRevenueRow
-    row.gross_cents += Number(t.amount)
-    row.proceeds_cents += Number(t.net)
+    row.gross_cents += amountCents
+    row.proceeds_cents += netCents
     if (isCharge) row.units += 1
+    if (part) {
+      // fx keeps the net (proceeds) side per currency, like the store rows.
+      const fx = (row.fx ??= [])
+      const p = fx.find((x) => x.currency === part!.currency)
+      if (p) { p.amount = Math.round((p.amount + part.amount) * 100) / 100; p.usd = Math.round((p.usd + part.usd) * 100) / 100; p.units += part.units }
+      else fx.push(part)
+    }
     agg.set(k, row)
   }
   const rows = Array.from(agg.values()).sort((a, b) => a.period.localeCompare(b.period) || a.app_slug.localeCompare(b.app_slug))
   for (const r of rows) if (r.is_test) tests.push({ period: r.period, app_slug: r.app_slug, gross_cents: r.gross_cents, proceeds_cents: r.proceeds_cents })
   return {
-    rows, otherCurrencies: Array.from(other).sort(), skippedTypes: skipped, transactions: txns.length,
+    rows, otherCurrencies: Array.from(other).sort(), convertedCurrencies: Array.from(converted).sort(), skippedTypes: skipped, transactions: txns.length,
     testRows: tests, testEmailsConfigured: testEmails.size,
   }
 }

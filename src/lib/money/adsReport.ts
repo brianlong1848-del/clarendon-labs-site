@@ -155,7 +155,7 @@ export async function adsReportForService(days: number): Promise<AdsReport | nul
 
 /** Apps that send Meta / TikTok an install event themselves (yulepick-android: Meta + TikTok SDKs). */
 export const SDK_APPS = new Set(['yulepick'])
-const PLATFORM = (p: string) => (p === 'tiktok' ? 'TikTok' : p === 'meta' ? 'Meta' : p)
+const PLATFORM = (p: string) => (p === 'tiktok' ? 'TikTok' : p === 'meta' ? 'Meta' : p === 'apple' ? 'Apple Ads' : p)
 
 export function installsWhy(c: { platform: string; app_slug: string | null; name: string; installs: number; impressions: number; last_day: string }, now = Date.now()): string | undefined {
   if (c.installs > 0) return undefined
@@ -164,6 +164,8 @@ export function installsWhy(c: { platform: string; app_slug: string | null; name
   const goal = goalWord(null, c.name)
   if (goal && goal !== 'App installs' && goal !== 'Sales') return `Wrong objective for installs: a ${goal.toLowerCase()} campaign counts taps, not installs. Only an App Store campaign link with 5+ installs would show them.`
   const ageDays = (now - Date.parse(`${c.last_day}T00:00:00Z`)) / 86400000
+  // Apple Ads counts App Store installs itself (no SDK, no SKAN threshold).
+  if (c.platform === 'apple') return ageDays <= 1 ? 'Apple Ads reports installs within a day; check again tomorrow.' : 'None reported: Apple Ads saw no install from this campaign.'
   if (c.platform === 'tiktok' && ageDays <= 3) return 'SKAN delay: Apple reports iOS installs to TikTok 1–3 days late, and only above its privacy threshold.'
   if (!SDK_APPS.has(c.app_slug ?? '')) return `No SDK install event: ${appName(c.app_slug)} doesn’t send ${PLATFORM(c.platform)} an install event, so only Apple’s SKAN reports could show installs, and they reported none.`
   return `None reported: ${PLATFORM(c.platform)} saw no install from this campaign, SKAN included.`

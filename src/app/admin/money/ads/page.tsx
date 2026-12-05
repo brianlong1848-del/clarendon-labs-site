@@ -24,7 +24,7 @@ import type { AppStrategy, GateStep } from '@/lib/ads/strategy'
 
 type Data = AdsApiResponse
 type Camp = Data['campaigns'][number]
-type Platform = 'all' | 'tiktok' | 'meta'
+type Platform = 'all' | 'tiktok' | 'meta' | 'apple'
 type CountriesPayload = { countries: CountryAdSpend[]; errors: string[] }
 
 const RANGES: { id: AdsRange; label: string }[] = [
@@ -214,8 +214,8 @@ export default function Ads() {
     if (!r?.ok || !j) setMsg({ text: 'Sync failed.', bad: true })
     else {
       const entries = Object.entries(j.results as Record<string, { rows?: number; error?: string; skipped?: string }>)
-      const errors = entries.filter(([, v]) => v.error).map(([k, v]) => `${k === 'meta' ? 'Meta' : appName(k)}: ${v.error}`)
-      const notes = entries.filter(([, v]) => !v.error).map(([k, v]) => `${k === 'tiktok' ? 'TikTok' : k === 'meta' ? 'Meta' : appName(k)}: ${v.skipped ?? `${v.rows} campaign-days`}`)
+      const errors = entries.filter(([, v]) => v.error).map(([k, v]) => `${k === 'meta' ? 'Meta' : k === 'apple' ? 'Apple Ads' : appName(k)}: ${v.error}`)
+      const notes = entries.filter(([, v]) => !v.error).map(([k, v]) => `${k === 'tiktok' ? 'TikTok' : k === 'meta' ? 'Meta' : k === 'apple' ? 'Apple Ads' : appName(k)}: ${v.skipped ?? `${v.rows} campaign-days`}`)
       if (errors.length) setMsg({ text: `Sync problem — ${errors.join(' · ')}`, bad: true })
       else if (!quiet) setMsg({ text: `Synced ${j.window.start} → ${j.window.end}. ${notes.join(' · ')}` })
       else setMsg(null)
@@ -342,9 +342,9 @@ export default function Ads() {
             ))}
           </div>
           <div role="group" aria-label="Platform" style={{ display: 'flex', gap: 4 }}>
-            {(['all', 'tiktok', 'meta'] as Platform[]).map((p) => (
+            {(['all', 'tiktok', 'meta', 'apple'] as Platform[]).map((p) => (
               <button key={p} style={chip(platform === p)} aria-pressed={platform === p} onClick={() => setPlatform(p)}>
-                {p !== 'all' && <PlatformGlyph platform={p === 'tiktok' ? 'tiktok' : 'facebook'} size={12} />}{p === 'all' ? 'All platforms' : p === 'tiktok' ? 'TikTok' : 'Meta'}
+                {p === 'apple' ? <AppleLogo size={12} title="Apple Ads" /> : p !== 'all' && <PlatformGlyph platform={p === 'tiktok' ? 'tiktok' : 'facebook'} size={12} />}{p === 'all' ? 'All platforms' : p === 'tiktok' ? 'TikTok' : p === 'meta' ? 'Meta' : 'Apple Ads'}
               </button>
             ))}
           </div>
@@ -477,7 +477,7 @@ export default function Ads() {
                                   <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                                     <span title={c.label && c.label !== c.name ? `Platform name: ${c.name}` : c.name} style={{ fontWeight: 650, fontSize: 13.5, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', minWidth: 200, maxWidth: 380 }}>{c.label ?? c.name}</span>
                                     <span style={{ color: C.soft, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                      <PlatformGlyph platform={c.platform === 'tiktok' ? 'tiktok' : 'facebook'} size={11} />
+                                      {c.platform === 'apple' ? <AppleLogo size={11} title="Apple Ads" /> : <PlatformGlyph platform={c.platform === 'tiktok' ? 'tiktok' : 'facebook'} size={11} />}
                                       {c.app_name ?? appName(c.app_slug)} · {shortDay(c.first_day)} → {shortDay(c.last_day)}
                                       {flags.length > 0 && <span title={flags.map(countryName).join(', ')} aria-label={flags.map(countryName).join(', ')}>{flags.slice(0, 5).map(flagOf).join(' ')}{flags.length > 5 ? ` +${flags.length - 5}` : ''}</span>}
                                     </span>

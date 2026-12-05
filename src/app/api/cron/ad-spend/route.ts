@@ -3,9 +3,11 @@ import { consoleAuthed } from '@/lib/console'
 import { studioDb } from '@/lib/money/studioDb'
 import { tiktokCampaignDays } from '@/lib/money/adSpend'
 import { closeFinished, metaCampaignDays, toAdSpendRow } from '@/lib/ads/meta'
+import { appleAdsConfigured, appleCampaignDays } from '@/lib/money/appleAds'
 
 // Nightly (vercel.json) and the "Sync now" button on Money → Ads: pull every
-// app's TikTok campaigns, plus every campaign on the shared Meta ad account, day by day, into ad_spend. Idempotent: rows are keyed
+// app's TikTok campaigns, plus every campaign on the shared Meta ad account and
+// every Apple Ads (App Store search) campaign, day by day, into ad_spend. Idempotent: rows are keyed
 // on (platform, day, campaign_id), so re-pulling a window just refreshes it,
 // which also picks up TikTok's late attribution. Backfill with ?days=365.
 //
@@ -55,6 +57,17 @@ export async function GET(req: Request) {
     const saved = await db.upsert('ad_spend', meta.map((r) => ({ ...toAdSpendRow(r), owner_id: db.owner, synced_at: now })), 'platform,day,campaign_id')
     results.meta = saved.ok ? { rows: meta.length } : { error: saved.error }
   } else results.meta = { rows: 0 }
+  // Apple Ads (platform 'apple'): each row carries its app from the campaign's adamId.
+  if (!appleAdsConfigured()) results.apple = { skipped: 'not connected yet' }
+  else {
+    const apple = await appleCampaignDays(start, end)
+    if ('error' in apple) results.apple = { error: apple.error }
+    else if (apple.length) {
+      const now = new Date().toISOString()
+      const saved = await db.upsert('ad_spend', apple.map((r) => ({ ...r, owner_id: db.owner, synced_at: now })), 'platform,day,campaign_id')
+      results.apple = saved.ok ? { rows: apple.length } : { error: saved.error }
+    } else results.apple = { rows: 0 }
+  }
   await closeFinished()
 
   return NextResponse.json({ ok: true, window: { start, end }, results })

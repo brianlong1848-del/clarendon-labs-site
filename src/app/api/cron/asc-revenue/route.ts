@@ -14,6 +14,11 @@ import { stripeRevenueRows } from '@/lib/money/stripeRevenue'
 // overlapping window is safe and heals late-published days. Backfill by
 // calling it signed in with ?days=90.
 //
+// Other currencies (2026-12-05): every source converts non-USD sales to USD at
+// the sale day's rate (src/lib/money/fx.ts) and keeps the original amounts in
+// revenue.fx. `convertedCurrencies` lists what was converted; `otherCurrencies`
+// now only lists currencies with no rate (left out).
+//
 // Auth: Vercel Cron's CRON_SECRET bearer, or the signed-in admin session.
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -39,7 +44,7 @@ export async function GET(req: Request) {
   else {
     const savedPlay = await db.upsert('revenue', play.rows, 'source,app_slug,period,external_ref')
     playResult = savedPlay.ok
-      ? { rowsWritten: play.rows.length, reportDate: play.reportDate, otherCurrencies: play.otherCurrencies, failedApps: play.failedApps }
+      ? { rowsWritten: play.rows.length, reportDate: play.reportDate, otherCurrencies: play.otherCurrencies, convertedCurrencies: play.convertedCurrencies, failedApps: play.failedApps }
       : { error: savedPlay.error, rowsWritten: 0 }
   }
 
@@ -57,7 +62,7 @@ export async function GET(req: Request) {
     }
     stripeResult = savedStripe.ok
       ? { rowsWritten: stripe.rows.length, transactions: stripe.transactions, byApp, testRows: stripe.testRows,
-          otherCurrencies: stripe.otherCurrencies, skippedTypes: stripe.skippedTypes, testEmailsConfigured: stripe.testEmailsConfigured }
+          otherCurrencies: stripe.otherCurrencies, convertedCurrencies: stripe.convertedCurrencies, skippedTypes: stripe.skippedTypes, testEmailsConfigured: stripe.testEmailsConfigured }
       : { error: savedStripe.error, rowsWritten: 0 }
   }
 
@@ -77,7 +82,7 @@ export async function GET(req: Request) {
   }
   return NextResponse.json({
     ok: true, daysChecked: out.daysChecked, rowsWritten: out.rows.length,
-    otherCurrencies: out.otherCurrencies, failedDays: out.failedDays,
+    otherCurrencies: out.otherCurrencies, convertedCurrencies: out.convertedCurrencies, failedDays: out.failedDays,
     play: playResult,
     stripe: stripeResult,
   })

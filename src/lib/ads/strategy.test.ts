@@ -74,8 +74,20 @@ test('Rolligan Thanksgiving test: every consumer agrees', () => {
 
 test('other apps are not affected by Rolligan’s window', () => {
   const during = at('2026-11-27T00:01:00-06:00')
-  assert.equal(adsState('yulepick', during), 'live')
+  assert.equal(adsState('yulepick', during), 'paused')
   assert.equal(adsState('gagorder', during), 'paused')
   assert.equal(adsState('unknown-app', during), 'paused')
   assert.equal(adsState(null, during), 'paused')
+})
+
+test('YulePick: paused after the Nov 24–30 holiday test, Apple search ad kept as the one exception', () => {
+  const now = at('2026-12-05T12:00:00-06:00')
+  const y = strategyFor('yulepick', now)
+  assert.equal(adsState('yulepick', now), 'paused')
+  assert.equal(y?.since, '2026-12-01')
+  assert.match(y?.note ?? '', /Apple search ad/)
+  assert.match(y?.note ?? '', /2145178622/)
+  assert.equal(y?.gate.find((g) => g.label === 'Brian approves a daily budget')?.state, 'todo')
+  // Every app is paused again, so Money → Ads shows the all-paused banner.
+  assert.equal(allPaused(now), true)
 })

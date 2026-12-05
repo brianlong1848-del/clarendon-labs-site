@@ -41,13 +41,14 @@ const NOT_MEASURED = 'Not measured yet — the app doesn’t write this to app_e
 
 export const STRATEGY: AppStrategy[] = [
   {
-    app_slug: 'yulepick', name: 'YulePick', ads_state: 'live', since: '2026-11-24',
-    note: 'Holiday install test approved by Brian 2026-11-23: Meta $40/day (8 markets), TikTok US+UK $20/day each, to Nov 30',
+    // Holiday install test (Meta $40/day, TikTok US+UK $20/day each) ran 2026-11-24 → 11-30; verdict 2026-12-03.
+    app_slug: 'yulepick', name: 'YulePick', ads_state: 'paused', since: '2026-12-01',
+    note: 'Paused 2026-12-01 after the Nov 24–30 holiday install test (Meta + TikTok). One approved exception: the Apple search ad (campaign 2145178622, $15/day to Dec 24).',
     scoreboard: { label: 'Exchanges with 3+ members', count: null, note: NOT_MEASURED },
     gate: [
       { label: 'Guest start (1.1.3) live in the stores', state: 'todo', note: 'Waits for Brian’s go (yulepick-ios HANDOFF-activation.md).' },
       { label: '≥1 in 5 new installs create or join an exchange (7 days)', state: 'not_measured', note: NOT_MEASURED },
-      { label: 'Brian approves a daily budget', state: 'done' },
+      { label: 'Brian approves a daily budget', state: 'todo', note: 'Only the Apple search ad ($15/day to Dec 24) is approved.' },
     ],
   },
   {
