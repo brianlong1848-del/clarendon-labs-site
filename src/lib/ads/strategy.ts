@@ -9,6 +9,13 @@
 // a paused app only gets "Leave off" / "Delete dead campaign" / "Reuse this
 // creative organically" (and Pause, if something is somehow still spending) —
 // never anything that invites spend.
+//
+// Approved exceptions (2026-12-05): Brian approved Apple search ads on
+// 2026-11-29 while install ads stay paused (YulePick $15/day to Dec 24, Gag
+// Order and Rolligan $5/day). They sit on the app as `exceptions`, don't change
+// its ads_state (install ads are still paused, and the rules engine still never
+// suggests more spend), but the banner reads "Install ads paused · search ads
+// running" instead of "All paid ads are paused" while any is in its window.
 
 export type AdsState = 'paused' | 'gated' | 'live'
 export type GateStepState = 'done' | 'todo' | 'not_measured'
@@ -33,23 +40,47 @@ export type AppStrategy = {
    * (since `until`'s day, with `after_note`) with no redeploy needed.
    */
   live_test?: { from: string; until: string; since: string; note: string; after_note: string }
+  /** Campaigns Brian approved to run while the app's install ads are paused (Apple search ads). */
+  exceptions?: AdException[]
+}
+
+/**
+ * One approved campaign that runs while the app's install ads are paused.
+ * Counts as running from `approved` (ISO day) until `until` (ISO instant,
+ * exclusive; none = until Brian says stop).
+ */
+export type AdException = {
+  kind: 'search'
+  platform: 'apple'
+  campaign_id: string
+  daily_cents: number
+  approved: string
+  until?: string
+  /** "Apple search ad, $15/day to Dec 24". */
+  label: string
 }
 
 export const PAUSED_SINCE = '2026-11-12'
+/** YulePick's gate step 2, filled from app_events (src/lib/money/scoreboard.ts). */
+export const GATE_REACH_LABEL = '≥1 in 5 new installs create or join an exchange (7 days)'
 
 const NOT_MEASURED = 'Not measured yet — the app doesn’t write this to app_events.'
+/** Brian approved the Apple search ads on this day (master project, 2026-11-29). */
+export const SEARCH_APPROVED = '2026-11-29'
 
 export const STRATEGY: AppStrategy[] = [
   {
     // Holiday install test (Meta $40/day, TikTok US+UK $20/day each) ran 2026-11-24 → 11-30; verdict 2026-12-03.
     app_slug: 'yulepick', name: 'YulePick', ads_state: 'paused', since: '2026-12-01',
-    note: 'Paused 2026-12-01 after the Nov 24–30 holiday install test (Meta + TikTok). One approved exception: the Apple search ad (campaign 2145178622, $15/day to Dec 24).',
+    note: 'Install ads paused 2026-12-01 after the Nov 24–30 holiday install test (Meta + TikTok). Approved exception: the Apple search ad (campaign 2145178622, $15/day to Dec 24).',
     scoreboard: { label: 'Exchanges with 3+ members', count: null, note: NOT_MEASURED },
     gate: [
       { label: 'Guest start (1.1.3) live in the stores', state: 'todo', note: 'Waits for Brian’s go (yulepick-ios HANDOFF-activation.md).' },
-      { label: '≥1 in 5 new installs create or join an exchange (7 days)', state: 'not_measured', note: NOT_MEASURED },
-      { label: 'Brian approves a daily budget', state: 'todo', note: 'Only the Apple search ad ($15/day to Dec 24) is approved.' },
+      // Filled from app_events at request time (src/lib/money/scoreboard.ts → yulepickGateReach).
+      { label: GATE_REACH_LABEL, state: 'not_measured', note: NOT_MEASURED },
+      { label: 'Brian approves a daily budget', state: 'todo', note: 'Install ads: not yet. Only the Apple search ad ($15/day to Dec 24) is approved.' },
     ],
+    exceptions: [{ kind: 'search', platform: 'apple', campaign_id: '2145178622', daily_cents: 1500, approved: SEARCH_APPROVED, until: '2026-12-25T00:00:00-06:00', label: 'Apple search ad, $15/day to Dec 24' }],
   },
   {
     app_slug: 'rolligan', name: 'Rolligan', ads_state: 'paused', since: '2026-11-10',
@@ -63,8 +94,9 @@ export const STRATEGY: AppStrategy[] = [
     gate: [
       { label: 'First minute fixed and live in the stores', state: 'todo' },
       { label: '≥1 in 5 new installs finish a game (7 days)', state: 'not_measured', note: NOT_MEASURED },
-      { label: 'Brian approves a daily budget', state: 'todo' },
+      { label: 'Brian approves a daily budget', state: 'todo', note: 'Install ads: not yet. Only the Apple search ad ($5/day) is approved.' },
     ],
+    exceptions: [{ kind: 'search', platform: 'apple', campaign_id: '2145233219', daily_cents: 500, approved: SEARCH_APPROVED, label: 'Apple search ad, $5/day' }],
   },
   {
     app_slug: 'gagorder', name: 'Gag Order', ads_state: 'paused', since: '2026-11-10',
@@ -73,8 +105,9 @@ export const STRATEGY: AppStrategy[] = [
     gate: [
       { label: 'Solo first round live in the stores', state: 'todo' },
       { label: '≥1 in 5 new installs reach round 3 (7 days)', state: 'not_measured', note: NOT_MEASURED },
-      { label: 'Brian approves a daily budget', state: 'todo' },
+      { label: 'Brian approves a daily budget', state: 'todo', note: 'Install ads: not yet. Only the Apple search ad ($5/day) is approved.' },
     ],
+    exceptions: [{ kind: 'search', platform: 'apple', campaign_id: '2145234732', daily_cents: 500, approved: SEARCH_APPROVED, label: 'Apple search ad, $5/day' }],
   },
   {
     app_slug: 'borea', name: 'Borea', ads_state: 'paused', since: PAUSED_SINCE,
@@ -121,4 +154,31 @@ export function strategyFor(appSlug: string | null | undefined, now: Date = new 
   const s = STRATEGY.find((x) => x.app_slug === appSlug)
   return s && resolveStrategy(s, now)
 }
-export const allPaused = (now: Date = new Date()) => currentStrategy(now).every((s) => s.ads_state === 'paused')
+
+/** Approved exceptions in their window at `now`, with the app they belong to. */
+export function activeExceptions(now: Date = new Date()): (AdException & { app_slug: string; name: string })[] {
+  const at = now.getTime()
+  return STRATEGY.flatMap((s) => (s.exceptions ?? [])
+    .filter((e) => at >= Date.parse(`${e.approved}T00:00:00-06:00`) && (!e.until || at < Date.parse(e.until)))
+    .map((e) => ({ ...e, app_slug: s.app_slug, name: s.name })))
+}
+/** Is this campaign an approved exception right now? */
+export const isApprovedException = (platform: string, campaignId: string, now: Date = new Date()) =>
+  activeExceptions(now).some((e) => e.platform === platform && e.campaign_id === campaignId)
+
+/** Every app's install ads are paused (approved search ads may still run: see bannerHeadline). */
+export const installAdsPaused = (now: Date = new Date()) => currentStrategy(now).every((s) => s.ads_state === 'paused')
+/** No paid ad at all is meant to run: install ads paused and no approved exception in its window. */
+export const allPaused = (now: Date = new Date()) => installAdsPaused(now) && activeExceptions(now).length === 0
+
+export type BannerMode = 'all_paused' | 'search_only' | 'by_app'
+/**
+ * Money → Ads status band headline (web and Studio show this string).
+ * Never "All paid ads are paused" while an approved search ad is in its window
+ * or search ads spent in the last 7 days.
+ */
+export function bannerHeadline(now: Date = new Date(), searchSpend7dCents = 0): { mode: BannerMode; headline: string } {
+  if (!installAdsPaused(now)) return { mode: 'by_app', headline: 'Paid ads by app' }
+  if (activeExceptions(now).length || searchSpend7dCents > 0) return { mode: 'search_only', headline: 'Install ads paused · search ads running' }
+  return { mode: 'all_paused', headline: 'All paid ads are paused' }
+}

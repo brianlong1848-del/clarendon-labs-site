@@ -9,7 +9,8 @@
 
 import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { tiktokAdvertiserId, tiktokCached, tiktokCampaigns, tiktokStatusWord, tiktokToken } from '@/lib/analytics/tiktok'
-import { adAccountId, metaAdInsights, metaCampaignAds, metaCampaignDays, metaCampaignInfo, metaStatusWord, type Promotion } from './meta'
+import { adAccountId, metaAdInsights, metaCampaignAds, metaCampaignAdSets, metaCampaignDays, metaCampaignInfo, metaStatusWord, type Promotion } from './meta'
+import { scheduleEnded } from './ended'
 import { rest } from '@/lib/publish/store'
 import { adsManagerUrl } from './tiktok'
 import { campaignMedia, mediaFields, type AdMedia } from './media'
@@ -182,6 +183,18 @@ export async function campaignsFor(appId: string | 'all', range: Range, fresh = 
           spend_cents: s?.spend_cents ?? 0, impressions: s?.impressions, clicks: s?.clicks, ctr: s?.ctr, cpc_cents: s?.cpc_cents, views15s: s?.views15s } })
         for (const s of ins) if (!list.some((a) => a.ad_id === s.ad_id)) r.ads.push({ ad_id: s.ad_id, name: s.name ?? s.ad_id, spend_cents: s.spend_cents, impressions: s.impressions, clicks: s.clicks, ctr: s.ctr, cpc_cents: s.cpc_cents, views15s: s.views15s })
       } catch { /* the campaign row stands on its own */ }
+      // Every ad set past its end time and 3+ quiet days: Ended, whatever Meta's ACTIVE says.
+      if (r.status === 'running' || r.status === 'unknown' || r.status == null) {
+        try {
+          const sets = await cached(`meta-adsets:${r.campaign_id}`, fresh, () => metaCampaignAdSets(r.campaign_id), HOUR)
+          const endDay = scheduleEnded(sets, r.daily)
+          if (endDay) {
+            r.status = 'ended'
+            r.status_note = `Every ad set ended (last on ${endDay}); nothing spent since. Meta still lists the campaign as active.`
+            for (const a of r.ads) if (a.status === 'running' || a.status === 'unknown' || !a.status) a.status = 'ended'
+          }
+        } catch { /* keep Meta's status */ }
+      }
       slowest('meta_ads_slowest', s0)
     }))
     mark('meta_ads_done')

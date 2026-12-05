@@ -4,7 +4,7 @@
 // allPaused, currentStrategy) agrees.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { adsState, allPaused, currentStrategy, resolveStrategy, strategyFor, type AppStrategy } from './strategy.ts'
+import { activeExceptions, adsState, allPaused, bannerHeadline, currentStrategy, installAdsPaused, isApprovedException, resolveStrategy, strategyFor, type AppStrategy } from './strategy.ts'
 
 const at = (iso: string) => new Date(iso)
 
@@ -88,6 +88,40 @@ test('YulePick: paused after the Nov 24–30 holiday test, Apple search ad kept 
   assert.match(y?.note ?? '', /Apple search ad/)
   assert.match(y?.note ?? '', /2145178622/)
   assert.equal(y?.gate.find((g) => g.label === 'Brian approves a daily budget')?.state, 'todo')
-  // Every app is paused again, so Money → Ads shows the all-paused banner.
-  assert.equal(allPaused(now), true)
+  // Install ads are all paused, but the approved search ads run: not "all paused".
+  assert.equal(installAdsPaused(now), true)
+  assert.equal(allPaused(now), false)
+})
+
+test('approved Apple search ads (Brian, 2026-11-29): YulePick $15/day to Dec 24, Gag Order and Rolligan $5/day', () => {
+  const now = at('2026-12-05T12:00:00-06:00')
+  const ex = activeExceptions(now)
+  assert.deepEqual(ex.map((e) => [e.app_slug, e.campaign_id, e.daily_cents]).sort(), [
+    ['gagorder', '2145234732', 500], ['rolligan', '2145233219', 500], ['yulepick', '2145178622', 1500],
+  ])
+  assert.ok(ex.every((e) => e.platform === 'apple' && e.kind === 'search' && e.approved === '2026-11-29'))
+  assert.equal(isApprovedException('apple', '2145178622', now), true)
+  assert.equal(isApprovedException('meta', '120254149698610237', now), false)
+  // The exception never turns install ads back on: every app still reads paused.
+  for (const app of ['yulepick', 'gagorder', 'rolligan']) assert.equal(adsState(app, now), 'paused')
+
+  // YulePick's window ends at Dec 25 00:00 CT; the other two have no end date.
+  assert.equal(isApprovedException('apple', '2145178622', at('2026-12-24T23:59:00-06:00')), true)
+  assert.equal(isApprovedException('apple', '2145178622', at('2026-12-25T00:00:00-06:00')), false)
+  assert.equal(isApprovedException('apple', '2145234732', at('2027-01-10T12:00:00-06:00')), true)
+  // Not before the approval day.
+  assert.equal(activeExceptions(at('2026-11-28T12:00:00-06:00')).length, 0)
+})
+
+test('banner: never "All paid ads are paused" while search ads run', () => {
+  const now = at('2026-12-05T12:00:00-06:00')
+  assert.deepEqual(bannerHeadline(now), { mode: 'search_only', headline: 'Install ads paused · search ads running' })
+  assert.equal(bannerHeadline(now, 2601).headline, 'Install ads paused · search ads running')
+  // Before the approval: all paused, unless search spend shows up anyway.
+  const before = at('2026-11-25T12:00:00-06:00')
+  assert.equal(installAdsPaused(before), true)
+  assert.equal(bannerHeadline(before).headline, 'All paid ads are paused')
+  assert.equal(bannerHeadline(before, 122).headline, 'Install ads paused · search ads running')
+  // During Rolligan's Thanksgiving test, install ads were live.
+  assert.equal(bannerHeadline(at('2026-11-27T12:00:00-06:00')).mode, 'by_app')
 })

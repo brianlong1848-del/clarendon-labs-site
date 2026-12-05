@@ -9,7 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { studioDb } from './studioDb'
 import { appName, campaignLabel, goalWord } from '@/lib/ads/labels'
-import { PAUSED_SINCE, currentStrategy, type AppStrategy } from '@/lib/ads/strategy'
+import { PAUSED_SINCE, activeExceptions, bannerHeadline, currentStrategy, type AdException, type AppStrategy, type BannerMode, type GateStep } from '@/lib/ads/strategy'
 import { APP_STORE_IDS, PLAY_PACKAGE_IDS } from '@/lib/ads/store'
 import { fetchAppStoreCached } from '@/lib/analytics/appstore'
 import { fetchPlayCached, playConfigured } from '@/lib/analytics/googleplay'
@@ -261,12 +261,23 @@ export async function storeSplit(report: AdsReport): Promise<StoreSplit> {
 // ─── /api/money/ads response (web + Studio iOS mirror) ──────────────────────
 
 export type AdsStrategyBlock = {
-  /** Every app's paid ads are paused (the revenue strategy, 2026-11-12). */
+  /** No paid ad is meant to run: install ads paused and no approved search ad in its window. */
   all_paused: boolean
+  /** The status band's day: when the last app's install ads were paused. */
   paused_since: string
   /** Spend over the last 7 days, cents, whatever the range. */
   spend_7d_cents: number
   apps: AppStrategy[]
+  /** 2026-12-05, optional for older Studio builds. The band's headline, shown as is by web and Studio. */
+  headline?: string
+  mode?: BannerMode
+  /** Every app's install ads are paused (approved search ads may still run). */
+  install_paused?: boolean
+  /** Last 7 days split: install ads (Meta, TikTok) vs approved search ads (Apple). */
+  install_spend_7d_cents?: number
+  search_spend_7d_cents?: number
+  /** Approved search ads in their window, with each one's 7-day spend. */
+  exceptions?: (AdException & { app_slug: string; name: string; spend_7d_cents: number })[]
 }
 
 /** What GET /api/money/ads returns. Everything added on 2026-11-14 is optional. */
@@ -299,14 +310,28 @@ export type AdsApiResponse = Omit<AdsReport, 'campaigns' | 'totals' | 'apps'> & 
   strategy?: AdsStrategyBlock
 }
 
-/** The strategy const plus live scoreboard counts (null = not measured) for the window. */
-export function strategyBlock(report: AdsReport, counts: Record<string, number | null> = {}): AdsStrategyBlock {
+/** The strategy const plus live scoreboard counts (null = not measured) and filled gate steps for the window. */
+export function strategyBlock(report: AdsReport, counts: Record<string, number | null> = {}, gates: Record<string, GateStep[] | undefined> = {}, now: Date = new Date()): AdsStrategyBlock {
   const since7 = sinceDay(7)
   const spend7 = (report.daily ?? []).filter((d) => d.day >= since7).reduce((t, d) => t + d.spend_cents, 0)
-  const strategy = currentStrategy()
+  const campSpend7 = (c: AdsCampaign) => c.daily_spend.filter((p) => p.day >= since7).reduce((t, p) => t + p.cents, 0)
+  const search7 = report.campaigns.filter((c) => c.platform === 'apple').reduce((t, c) => t + campSpend7(c), 0)
+  const strategy = currentStrategy(now)
   const apps = strategy.map((s) => {
     const count = counts[s.app_slug] ?? null
-    return count == null ? s : { ...s, scoreboard: { ...s.scoreboard, count, note: `Since ${report.since}` } }
+    const withCount = count == null ? s : { ...s, scoreboard: { ...s.scoreboard, count, note: `Since ${report.since}` } }
+    const filled = gates[s.app_slug]
+    return filled ? { ...withCount, gate: filled } : withCount
   })
-  return { all_paused: strategy.every((s) => s.ads_state === 'paused'), paused_since: PAUSED_SINCE, spend_7d_cents: spend7, apps }
+  const banner = bannerHeadline(now, search7)
+  const exceptions = activeExceptions(now).map((e) => ({
+    ...e, spend_7d_cents: report.campaigns.filter((c) => c.platform === e.platform && c.campaign_id === e.campaign_id).reduce((t, c) => t + campSpend7(c), 0),
+  }))
+  const main = strategy.filter((s) => ['yulepick', 'rolligan', 'gagorder'].includes(s.app_slug) && s.ads_state === 'paused' && s.since)
+  const lastPaused = main.reduce((m, s) => (s.since! > m ? s.since! : m), PAUSED_SINCE)
+  return {
+    all_paused: banner.mode === 'all_paused', paused_since: lastPaused, spend_7d_cents: spend7, apps,
+    headline: banner.headline, mode: banner.mode, install_paused: banner.mode !== 'by_app',
+    install_spend_7d_cents: spend7 - search7, search_spend_7d_cents: search7, exceptions,
+  }
 }

@@ -72,6 +72,14 @@ export type MetaAdCreative = {
 }
 export type MetaCampaignAd = { ad_id: string; name: string; effective_status?: string; creative?: MetaAdCreative }
 
+/** The ad sets of one campaign: end time and status, to tell a campaign that
+ *  ran out its schedule (Meta keeps it ACTIVE) from one still running. */
+export async function metaCampaignAdSets(campaignId: string): Promise<{ adset_id: string; end_time?: string; status?: string }[]> {
+  if (!token()) return []
+  const body = await get(`${campaignId}/adsets`, { fields: 'id,end_time,effective_status', limit: '50' })
+  return (body.data ?? []).map((a: any) => ({ adset_id: String(a.id), end_time: a.end_time, status: a.effective_status }))
+}
+
 /** The ads of one campaign with their creatives (which post / video each one
  *  shows). Creatives don't change, so callers cache this for an hour. */
 export async function metaCampaignAds(campaignId: string): Promise<MetaCampaignAd[]> {

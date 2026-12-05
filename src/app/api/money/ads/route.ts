@@ -4,7 +4,7 @@ import { supabaseServer } from '@/lib/supabase/server'
 import { ADS_RANGES, adsReportForSession, rangeWindow, storeSplit, strategyBlock, type AdsApiResponse, type AdsRange } from '@/lib/money/adsReport'
 import { adsState } from '@/lib/ads/strategy'
 import { appName } from '@/lib/ads/labels'
-import { scoreboardCounts } from '@/lib/money/scoreboard'
+import { scoreboardCounts, yulepickGate } from '@/lib/money/scoreboard'
 import { campaignMedia, mediaFields } from '@/lib/ads/media'
 
 export const dynamic = 'force-dynamic'
@@ -38,12 +38,14 @@ export async function GET(req: Request) {
   let report
   try { report = await adsReportForSession(await supabaseServer(), win.days, { since: win.since }) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
   const timeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))])
-  const [media, stores, counts] = await Promise.all([
+  const [media, stores, counts, yGate] = await Promise.all([
     Promise.all(report.campaigns.map(async (c) =>
       [`${c.platform}:${c.campaign_id}`, c.platform === 'tiktok' || c.platform === 'meta' ? await campaignMedia(c.platform, c.campaign_id, c.app_slug).catch(() => null) : null] as const)).then((e) => new Map(e)),
     // Store reads never fail the page: a timeout leaves `stores` out.
     timeout(storeSplit(report).catch(() => undefined), 15000),
     timeout(scoreboardCounts(report.since, new Date().toISOString().slice(0, 10)).catch(() => undefined), 8000),
+    // YulePick gate step 2 from app_events; unreadable or slow leaves the const ("not measured").
+    timeout(yulepickGate().catch(() => undefined), 8000),
   ])
   const ratio = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) / 100 : null)
   const playBy = new Map((stores?.apps ?? []).map((a) => [a.app_slug, a]))
@@ -70,7 +72,7 @@ export async function GET(req: Request) {
     }),
     campaigns: report.campaigns.map((c) => ({ ...c, ...mediaFields(media.get(`${c.platform}:${c.campaign_id}`)?.media), ad_count: media.get(`${c.platform}:${c.campaign_id}`)?.ad_count })),
     stores,
-    strategy: strategyBlock(report, counts ?? {}),
+    strategy: strategyBlock(report, counts ?? {}, { yulepick: yGate }),
   }
   return NextResponse.json(out)
 }

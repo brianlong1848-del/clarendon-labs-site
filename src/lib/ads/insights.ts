@@ -13,6 +13,7 @@
 import type { CampaignAd, CampaignRow, Range } from './campaigns'
 import { adsState, strategyFor } from './strategy'
 import { appName, campaignLabel } from './labels'
+export { ENDED_QUIET_DAYS, scheduleEnded } from './ended'
 
 export type Stage = 'hook' | 'hold' | 'click' | 'cost' | 'install' | 'fatigue'
 export type Verdict = 'too_early' | 'not_delivering' | 'winning' | 'ok' | 'needs_work'

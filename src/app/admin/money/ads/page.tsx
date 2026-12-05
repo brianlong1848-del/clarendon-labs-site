@@ -119,13 +119,13 @@ const STEP_ICON: Record<GateStep['state'], { mark: string; color: string }> = {
   done: { mark: '✓', color: C.teal }, todo: { mark: '○', color: C.ink2 }, not_measured: { mark: '–', color: C.soft },
 }
 
-function GateCard({ s }: { s: AppStrategy }) {
+function GateCard({ s, search }: { s: AppStrategy; search?: boolean }) {
   return (
     <div style={{ borderRadius: 12, background: C.card2, borderLeft: `4px solid ${appAccent(s.app_slug)}`, padding: '10px 12px', display: 'grid', gap: 6, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <AppTag id={s.app_slug} name={s.name} size={16} style={{ fontWeight: 650, fontSize: 13 }} />
         <span style={{ flex: 1 }} />
-        <StatePill state={s.ads_state} />
+        <StatePill state={s.ads_state} search={search} />
       </div>
       <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 4 }}>
         {s.gate.map((g, k) => (
@@ -139,9 +139,10 @@ function GateCard({ s }: { s: AppStrategy }) {
   )
 }
 
-function StatePill({ state }: { state: 'paused' | 'gated' | 'live' | undefined }) {
+function StatePill({ state, search }: { state: 'paused' | 'gated' | 'live' | undefined; search?: boolean }) {
   if (!state) return null
-  const s = state === 'live' ? { t: 'Live', c: C.teal, b: C.mintTint } : state === 'gated' ? { t: 'Gated', c: C.indigo, b: C.indigoTint } : { t: 'Paused', c: C.ink2, b: '#ECEEF2' }
+  const s = state === 'live' ? { t: 'Live', c: C.teal, b: C.mintTint } : state === 'gated' ? { t: 'Gated', c: C.indigo, b: C.indigoTint }
+    : search ? { t: 'Search ads only', c: C.indigo, b: C.indigoTint } : { t: 'Paused', c: C.ink2, b: '#ECEEF2' }
   return <span style={{ fontSize: 11, fontWeight: 700, color: s.c, background: s.b, borderRadius: 99, padding: '2px 8px', whiteSpace: 'nowrap' }}>{s.t}</span>
 }
 
@@ -304,7 +305,10 @@ export default function Ads() {
     }).sort((x, y) => (y.spendCents ?? 0) - (x.spendCents ?? 0) || HOME_MARKETS.indexOf(x.country) - HOME_MARKETS.indexOf(y.country))
   }, [countries, app, strategy])
 
-  const allPaused = strategy?.all_paused ?? false
+  // Older API responses have no `mode`/`headline`: fall back to all_paused.
+  const mode = strategy?.mode ?? (strategy?.all_paused ? 'all_paused' : 'by_app')
+  const headline = strategy?.headline ?? (mode === 'all_paused' ? 'All paid ads are paused' : 'Paid ads by app')
+  const installWeek = strategy?.install_spend_7d_cents ?? strategy?.spend_7d_cents ?? 0
   const sinceWord = strategy ? shortDay(strategy.paused_since) : ''
   const mainGates = (strategy?.apps ?? []).filter((s) => ['yulepick', 'rolligan', 'gagorder'].includes(s.app_slug) && (app === 'all' || s.app_slug === app))
   const otherGates = (strategy?.apps ?? []).filter((s) => !['yulepick', 'rolligan', 'gagorder'].includes(s.app_slug))
@@ -361,9 +365,20 @@ export default function Ads() {
               <>
                 <section aria-label="Status" style={{ ...card, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 17, fontWeight: 700 }}>{allPaused ? 'All paid ads are paused' : 'Paid ads by app'}</span>
-                    {allPaused && <span style={{ fontSize: 13.5, color: C.ink2 }}>since {sinceWord} · <b style={{ color: (strategy?.spend_7d_cents ?? 0) > 0 ? C.loss : C.ink }}>{usd(strategy?.spend_7d_cents ?? 0)}</b> spent this week</span>}
+                    <span style={{ fontSize: 17, fontWeight: 700 }}>{headline}</span>
+                    {mode === 'all_paused' && <span style={{ fontSize: 13.5, color: C.ink2 }}>since {sinceWord} · <b style={{ color: (strategy?.spend_7d_cents ?? 0) > 0 ? C.loss : C.ink }}>{usd(strategy?.spend_7d_cents ?? 0)}</b> spent this week</span>}
+                    {mode === 'search_only' && <span style={{ fontSize: 13.5, color: C.ink2 }}>install ads off since {sinceWord} · <b style={{ color: installWeek > 0 ? C.loss : C.ink }}>{usd(installWeek)}</b> on install ads and <b style={{ color: C.ink }}>{usd(strategy?.search_spend_7d_cents ?? 0)}</b> on approved search ads this week</span>}
                   </div>
+                  {mode === 'search_only' && (strategy?.exceptions?.length ?? 0) > 0 && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, color: C.soft }}>Approved by Brian {strategy?.exceptions?.[0] ? shortDay(strategy.exceptions[0].approved) : ''}:</span>
+                      {strategy?.exceptions?.map((e) => (
+                        <span key={e.campaign_id} title={`Apple Ads campaign ${e.campaign_id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, background: C.card2, borderRadius: 99, padding: '3px 9px' }}>
+                          <AppleLogo size={11} title="Apple Ads" /><b>{e.name}</b> {e.label.replace(/^Apple search ad, /, '')} · {usd(e.spend_7d_cents)} this week
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {range === 'lifetime' && (
                     <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, padding: '10px 14px', borderRadius: 12, background: C.coralTint }}>
                       All-in so far: <b style={{ color: C.loss }}>{usd(d.totals.spend_cents)}</b> spent on ads vs <b style={{ color: proceedsAll > 0 ? C.teal : C.ink }}>{usd((d.totals.proceeds_cents ?? 0) + (d.totals.google_play_proceeds_cents ?? 0))}</b> in store proceeds
@@ -371,7 +386,7 @@ export default function Ads() {
                       <span style={{ color: C.ink2, fontSize: 12.5 }}> Every app sells a one-time $1.99–$4.99 unlock, so paid installs can’t pay back on their own.</span>
                     </p>
                   )}
-                  <div className="ads-gates">{mainGates.map((s) => <GateCard key={s.app_slug} s={s} />)}</div>
+                  <div className="ads-gates">{mainGates.map((s) => <GateCard key={s.app_slug} s={s} search={strategy?.exceptions?.some((e) => e.app_slug === s.app_slug)} />)}</div>
                   {app === 'all' && otherGates.length > 0 && (
                     <p style={{ margin: 0, fontSize: 12, color: C.soft }}>{otherGates.map((s) => `${s.name}: ${s.note}`).join(' · ')}</p>
                   )}
