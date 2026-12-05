@@ -12,7 +12,7 @@ import { tiktokAdvertiserId, tiktokCached, tiktokCampaigns, tiktokStatusWord, ti
 import { adAccountId, metaAdInsights, metaCampaignAds, metaCampaignAdSets, metaCampaignDays, metaCampaignInfo, metaStatusWord, type Promotion } from './meta'
 import { scheduleEnded } from './ended'
 import { rest } from '@/lib/publish/store'
-import { adsManagerUrl } from './tiktok'
+import { adsManagerUrl, tiktokAdGroupEnds } from './tiktok'
 import { campaignMedia, mediaFields, type AdMedia } from './media'
 
 /** Which post / video an ad shows (./media.ts). All optional: a platform that
@@ -113,7 +113,7 @@ export async function campaignsFor(appId: string | 'all', range: Range, fresh = 
     try {
       const s0 = Date.now()
       const rows = await tiktokCampaigns(advertiserId, start, end, true, fresh).finally(() => { timings[`tiktok:${app.id}`] = Date.now() - s0 })
-      return rows.map((c) => {
+      const mapped = rows.map((c) => {
         const promo = promoByCampaign.get(`tiktok:${c.campaign_id}`)
         // The platform's live status (operation_status / secondary_status); while the
         // scope is pending, the Studio boost record says what Studio set it to.
@@ -131,7 +131,22 @@ export async function campaignsFor(appId: string | 'all', range: Range, fresh = 
                                  spend_cents: a.spend_cents, impressions: a.impressions, clicks: a.clicks, ctr: a.ctr, cpc_cents: a.cpc_cents, views15s: a.views15s, follows: a.follows })),
         promotion_id: promo?.id,
         url: adsManagerUrl(advertiserId),
-      } })
+      } satisfies CampaignRow })
+      // Every ad group past its schedule end and 3+ quiet days: Ended. TikTok can keep
+      // such a campaign on "budget spent" / enabled (YulePick and Rolligan holiday tests).
+      const open = mapped.filter((r) => r.status === 'running' || r.status === 'budget_spent' || r.status === 'unknown' || r.status == null)
+      if (open.length) {
+        const ends = await cached(`tiktok-adgroup-ends:${advertiserId}:${open.map((r) => r.campaign_id).sort().join(',')}`, fresh,
+          () => tiktokAdGroupEnds(advertiserId, open.map((r) => r.campaign_id)).then((m) => Object.fromEntries(m)), HOUR).catch(() => ({} as Record<string, { end_time: string | null; status?: string }[]>))
+        for (const r of open) {
+          const endDay = scheduleEnded(ends[r.campaign_id], r.daily)
+          if (!endDay) continue
+          r.status = 'ended'
+          r.status_note = `Every ad group ended (last on ${endDay}); nothing spent since.`
+          for (const a of r.ads) if (a.status === 'running' || a.status === 'budget_spent' || a.status === 'unknown' || !a.status) a.status = 'ended'
+        }
+      }
+      return mapped
     } catch (e) { errors.push(`TikTok (${app.name}): ${(e as Error).message}`); return [] }
   }))
   mark('tiktok_done')

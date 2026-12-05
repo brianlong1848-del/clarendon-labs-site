@@ -29,3 +29,10 @@ test('one ad set still scheduled, or with no end time, keeps it running', () => 
 test('archived / deleted ad sets do not hold it open', () => {
   assert.equal(scheduleEnded([{ end_time: '2026-11-28T23:59:00-0600' }, { end_time: null, status: 'ARCHIVED' }], [], now), '2026-11-28')
 })
+
+test('TikTok ad group times are UTC "YYYY-MM-DD HH:MM:SS"; a run-from-now ad group (null end) keeps it open', () => {
+  // Rolligan Thanksgiving: ends Nov 29 05:59:59 UTC = Nov 28 11:59 PM CT; last spend Nov 28.
+  assert.equal(scheduleEnded([{ end_time: '2026-11-29 05:59:59' }], spend(['2026-11-28']), now), '2026-11-28')
+  assert.equal(scheduleEnded([{ end_time: '2026-11-29 05:59:59' }, { end_time: null }], [], now), null)
+  assert.equal(scheduleEnded([{ end_time: '2026-12-31 05:59:59' }], [], now), null)
+})

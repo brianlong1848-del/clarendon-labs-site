@@ -435,6 +435,30 @@ export async function tiktokPromotionResults(p: Promotion): Promise<TikTokPromoR
   } catch { return null }
 }
 
+/** Ad groups per campaign: schedule end (UTC "YYYY-MM-DD HH:MM:SS", null when it runs
+ *  from now on) and whether it's deleted, to spot a campaign that ran out its schedule
+ *  (./ended.ts). Smart+ campaigns live on their own endpoint; both are read. */
+export async function tiktokAdGroupEnds(advertiserId: string, campaignIds: string[]): Promise<Map<string, { end_time: string | null; status?: string }[]>> {
+  const out = new Map<string, { end_time: string | null; status?: string }[]>()
+  if (!campaignIds.length) return out
+  const seen = new Set<string>()
+  for (const path of ['/adgroup/get/', '/smart_plus/adgroup/get/']) {
+    try {
+      const data = await tiktokCall(path, { query: { advertiser_id: advertiserId, filtering: JSON.stringify({ campaign_ids: campaignIds }), page_size: '100' } })
+      for (const g of data?.list ?? []) {
+        const id = String(g.adgroup_id ?? '')
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        const list = out.get(String(g.campaign_id)) ?? []
+        const deleted = g.secondary_status === 'ADGROUP_STATUS_DELETE' || g.operation_status === 'DELETE'
+        list.push({ end_time: g.schedule_type === 'SCHEDULE_FROM_NOW' ? null : g.schedule_end_time ?? null, status: deleted ? 'DELETED' : g.secondary_status })
+        out.set(String(g.campaign_id), list)
+      }
+    } catch { /* the other endpoint may still answer */ }
+  }
+  return out
+}
+
 export const adsManagerUrl = (advertiserId: string, campaignId?: string) =>
   `https://ads.tiktok.com/i18n/perf/campaign?aadvid=${advertiserId}${campaignId ? `&keyword=${campaignId}` : ''}`
 /** The ad-group level of Ads Manager, searched by the campaign id (targeting lives on the ad group). */

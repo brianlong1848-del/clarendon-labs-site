@@ -10,10 +10,11 @@
 export const ENDED_QUIET_DAYS = 3
 
 const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
-/** Meta's "2026-11-30T23:59:00-0600" (and plain ISO) → ms. */
+/** Meta's "2026-11-30T23:59:00-0600", TikTok's "2026-12-01 05:59:59" (UTC) and plain ISO → ms. */
 function when(s?: string | null): number | undefined {
   if (!s) return undefined
-  const t = Date.parse(s.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'))
+  const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(s) ? `${s.replace(' ', 'T')}Z` : s.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')
+  const t = Date.parse(iso)
   return Number.isFinite(t) ? t : undefined
 }
 
