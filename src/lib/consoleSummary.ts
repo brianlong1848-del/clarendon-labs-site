@@ -2,7 +2,8 @@
 //
 // SERVER ONLY. What clarendon.dev/admin and the Studio Apps tab show for each
 // of the five apps, from data the site already fetches: App Store Connect
-// (downloads / proceeds, last 7 days vs the 7 before; rating + new reviews),
+// (downloads / proceeds: all time since the app's first month, and the last 7
+// days vs the 7 before; rating + new reviews), Google Play and website sales,
 // the Campaigns rows (ad spend 7d, active campaigns), the Ad insights rules
 // (the top action for the app, with its button) and — when the app's own
 // admin API is connected — its server stats. Rolligan has no server at all.
@@ -11,6 +12,7 @@ import { allApps, registry, type ConsoleApp } from './console'
 import { analyticsRegistry } from './analytics/registry'
 import { fetchAppStoreCached, fetchReviews } from './analytics/appstore'
 import { fetchPlayCached, playConfigured } from './analytics/googleplay'
+import { combineAllTime, websiteAllTime, type AllTime } from './analytics/allTime'
 import { PLAY_PACKAGE_IDS } from './ads/store'
 import { campaignsFor, type CampaignRow } from './ads/campaigns'
 import { analyze, type Action } from './ads/insights'
@@ -35,6 +37,9 @@ export type ConsoleCard = {
   /** Google Play installs (FEAT-CLA-025). null = not on Play. `connected: false` = the
    *  Play reports bucket isn't set up yet; `error` = it is, but the read failed. */
   play: { installs7: number; installs_prev7: number; proceeds7: number; proceeds_prev7: number; other_currencies?: string[]; report_date?: string; connected: boolean; error?: string } | null
+  /** Installs + proceeds since the app's first month, every channel (what the tile leads with).
+   *  Optional: absent when no channel could be read, and unknown to older Studio builds. */
+  allTime?: AllTime
   ads: { spend7_cents: number; active_campaigns: number; campaigns: number } | null
   action: Action | null
   /** Every recommended ad action for the app, best first (the console's Needs-you queue runs them in place). */
@@ -85,6 +90,7 @@ export async function consoleCards(): Promise<{ cards: ConsoleCard[]; summary: C
   // Recommendations use the SAME window as /analytics and the Studio app (30 days),
   // so the console and each app page always give the same advice. Spend stays 7d.
   const actionRowsP = timed('campaigns30', campaignsFor('all', '30d').catch(() => ({ campaigns: [] as CampaignRow[], errors: [] as string[], timings: {} as Record<string, number> })))
+  const websiteP = timed('website', websiteAllTime())
   const cards = await Promise.all(allApps().map(async (def): Promise<ConsoleCard> => {
     const conn = connected.find((c) => c.id === def.id)
     const a = analytics.find((x) => x.id === def.id)
@@ -113,10 +119,16 @@ export async function consoleCards(): Promise<{ cards: ConsoleCard[]; summary: C
       actions = await enrichActions(analysis.actions.slice(0, 6), await promotionsP)
     }
     const action = actions[0] ?? null
+    const allTime = combineAllTime({
+      apple: store?.history?.allTime,
+      play: playData && 'history' in playData ? playData.history.allTime : null,
+      website: (await websiteP)?.[def.id],
+    })
     return {
       id: def.id, name: def.name, accent: def.accent,
       store: a ? { installs7: last.installs, installs_prev7: prev.installs, proceeds7: last.proceeds, proceeds_prev7: prev.proceeds, report_date: store?.reportDate, rating: reviews?.rating ?? null, new_reviews7: reviews?.new7 ?? 0, on_store: !!store } : null,
       play,
+      ...(allTime ? { allTime } : {}),
       ads: { spend7_cents: rows.reduce((t, r) => t + r.spend_cents, 0), active_campaigns: active, campaigns: rows.length },
       action, actions, server,
     }

@@ -45,7 +45,8 @@ export async function playRevenueRows(owner: string, days: number) {
     const byDay = new Map<string, { usd: number; units: number; fx: FxPart[] }>()
     for (const d of m.daily) {
       if (d.date < since) continue
-      byDay.set(d.date, { usd: d.proceeds, units: d.units ?? 0, fx: [] })
+      // d.proceeds already includes the converted currencies; take them back out, they're added per currency below.
+      byDay.set(d.date, { usd: d.proceeds - (d.converted ?? 0), units: (d.units ?? 0) - (d.convertedUnits ?? 0), fx: [] })
     }
     for (const f of m.foreign ?? []) {
       if (f.date < since) continue

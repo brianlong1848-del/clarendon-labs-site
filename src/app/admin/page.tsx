@@ -43,6 +43,8 @@ type Card = {
   id: string; name: string; accent: string
   store: { installs7: number; installs_prev7: number; proceeds7: number; proceeds_prev7: number; report_date?: string; rating: number | null; new_reviews7: number; on_store: boolean } | null
   play?: { installs7: number; installs_prev7: number; proceeds7?: number; proceeds_prev7?: number; other_currencies?: string[]; report_date?: string; connected: boolean; error?: string } | null
+  /** Installs + proceeds since the app's first month, every channel (older cached answers don't have it). */
+  allTime?: { installs: number; proceeds: number; since: string | null; apple?: number; play?: number; website?: number }
   ads: { spend7_cents: number; active_campaigns: number; campaigns: number } | null
   action: InsightAction | null
   /** All recommended actions, best first (older servers only send `action`). */
@@ -502,7 +504,7 @@ export default function ConsolePage() {
       <div style={{ display: 'grid', gap: 10 }}>
         {sectionHead('Apps', <span style={{ fontSize: 12.5, color: C.soft }}>tap a lane for its analytics</span>)}
         <div className="cx-head" style={{ gridTemplateColumns: 'minmax(170px,1.2fr) repeat(3,minmax(0,1fr)) minmax(0,.8fr) minmax(0,1.25fr) 18px', gap: 18, padding: '0 18px 0 20px' }}>
-          {['App', 'Downloads · 7d', 'Proceeds · 7d', 'Ad spend · 7d', 'Rating', 'Players', ''].map((h) => <span key={h} style={{ ...label, fontSize: 10 }}>{h}</span>)}
+          {['App', 'Downloads', 'Proceeds', 'Ad spend · 7d', 'Rating', 'Players', ''].map((h) => <span key={h} style={{ ...label, fontSize: 10 }}>{h}</span>)}
         </div>
         {!loaded ? [0, 1, 2, 3, 4].map((i) => <div key={i} style={{ height: 84, borderRadius: 18, background: C.card, border: `1px solid ${C.rule}` }} />)
           : sorted.map((c, idx) => {
@@ -524,6 +526,15 @@ export default function ConsolePage() {
                 </div>
               )
             }
+            // All time leads (since the app's first month); the last 7 days sit underneath as the trend.
+            const all = c.allTime
+            const sinceLabel = all?.since ? new Date(`${all.since}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : null
+            const allLine = <div style={{ fontSize: 11.5, color: C.soft, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sinceLabel ? `All time · since ${sinceLabel}` : 'All time'}</div>
+            const weekLine = (value: string, prevValue: string, now: number, prev: number) => (
+              <div title={`Last 7 days ${value} · the 7 before ${prevValue}`} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11.5, color: C.soft, marginTop: 5, fontVariantNumeric: 'tabular-nums' }}>
+                <span><span style={{ fontWeight: 700, color: C.ink2 }}>{value}</span> · 7d</span>{now > 0 || prev > 0 ? deltaChip(now, prev) : null}
+              </div>
+            )
             const s = c.server
             const headline = s.connected && s.ok ? (s.stats?.[0] ?? (c.id === 'gagorder' ? { label: 'Live community cards', value: apps.find((a) => a.id === c.id)?.live.filter((x) => x.active !== false).length ?? 0 } : undefined)) : undefined
             const second = s.connected && s.ok ? s.stats?.[1] : undefined
@@ -543,15 +554,25 @@ export default function ConsolePage() {
                   </div>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  {cellLabel('Downloads · 7d')}
-                  {onStore ? <>{big(int(dl))}<div style={{ marginTop: 2 }}>{deltaChip(dl, dlPrev)}</div>{twin(dl, dlPrev)}</> : big('—', true)}
+                  {cellLabel(all ? 'Downloads' : 'Downloads · 7d')}
+                  {!onStore ? big('—', true)
+                    : all ? <>{big(int(all.installs))}{allLine}{weekLine(int(dl), int(dlPrev), dl, dlPrev)}</>
+                    : <>{big(int(dl))}<div style={{ marginTop: 2 }}>{deltaChip(dl, dlPrev)}</div>{twin(dl, dlPrev)}</>}
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  {cellLabel('Proceeds · 7d')}
-                  {onStore ? <>{big(usd(rev), rev === 0)}<div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: C.soft, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+                  {cellLabel(all ? 'Proceeds' : 'Proceeds · 7d')}
+                  {!onStore ? big('—', true) : all ? <>
+                    {big(usd(all.proceeds), all.proceeds === 0)}{allLine}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: C.soft, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+                      <span title="App Store, all time" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><AppleLogo size={10} />{all.apple != null ? usd(all.apple) : '—'}</span>
+                      {c.play && <span title="Google Play, all time" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><PlayLogo size={9} />{all.play != null ? usd(all.play) : '—'}</span>}
+                      {all.website ? <span title="Website sales, all time">Web {usd(all.website)}</span> : null}
+                    </div>
+                    {weekLine(usd(rev), usd(revPrev), rev, revPrev)}
+                  </> : <>{big(usd(rev), rev === 0)}<div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: C.soft, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><AppleLogo size={10} />{usd(d?.proceeds7 ?? 0)}</span>
                     {c.play && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><PlayLogo size={9} />{p ? usd(p.proceeds7 ?? 0) : '—'}</span>}
-                  </div></> : big('—', true)}
+                  </div></>}
                 </div>
                 <div style={{ minWidth: 0 }}>
                   {cellLabel('Ad spend · 7d')}

@@ -21,10 +21,15 @@
 
 import { createSign } from 'crypto'
 import { inflateRawSync } from 'zlib'
+// Relative, with the extension, so `node --test` can load this file too.
+import { toUsd } from '../money/fx.ts'
 
 type Key = { client_email: string; private_key: string }
-/** One day: first-time installs, estimated USD proceeds, and the number of charged orders (minus refunds). */
-export type PlayDay = { date: string; installs: number; proceeds: number; units?: number }
+/** One day: first-time installs, estimated proceeds in USD, and the number of charged orders (minus refunds).
+ *  Sales in other currencies are converted at the day's rate and included (2026-12-05); `converted` /
+ *  `convertedUnits` say how much of `proceeds` / `units` came from them, so the revenue sync, which
+ *  keeps the original amounts per currency, can take them back out and convert them itself. */
+export type PlayDay = { date: string; installs: number; proceeds: number; units?: number; converted?: number; convertedUnits?: number }
 export type PlayTally = { installs: number; proceeds: number }
 export type PlayMetrics = {
   /** Most recent day Play has published for ANY app in the bucket (the same for every app),
@@ -32,9 +37,10 @@ export type PlayMetrics = {
   reportDate: string | null
   /** The last ~35 days ending on reportDate, zeros filled — the Console / Calendar window. */
   series: PlayDay[]
+  /** Sale currencies with no USD rate (left out of proceeds). */
   otherCurrencies: string[]
   /** Non-USD sales per day and currency (estimated proceeds in that currency, refunds subtracted).
-   *  Not in `proceeds` above; the revenue sync (src/lib/money/playRevenue.ts) converts them to USD. */
+   *  The revenue sync (src/lib/money/playRevenue.ts) writes these per currency. */
   foreign?: { date: string; currency: string; amount: number; units: number }[]
   /** reportDate alone, and the 30 days ending on it. */
   day: PlayTally
@@ -48,7 +54,8 @@ export type PlayMetrics = {
     ytd: PlayTally & { from: string; to: string }
     prevYtd: PlayTally & { from: string; to: string }
     months: (PlayTally & { month: string })[]
-    allTime: PlayTally
+    /** Since the app's first Play report; `since` is the first month with an install or a sale ('2026-11'). */
+    allTime: PlayTally & { since?: string }
   }
 }
 
@@ -181,7 +188,8 @@ function newestInstallDay(months: string[]): Promise<string | null> {
 // ESTIMATED here the way Apple reports them: Item Price (tax excluded) minus
 // Google's service fee — 15% where the row says "First USD 1M Eligible" = Yes,
 // else 30% (subscriptions are 15% either way). Refund rows subtract.
-// Like appstore.ts, only USD is summed; other currencies are listed.
+// Like appstore.ts, other currencies are converted to USD at the sale day's rate
+// (src/lib/money/fx.ts); one with no rate is left out and listed.
 
 /** The first file inside a .zip (local header + deflate or stored). */
 function unzipFirst(buf: Buffer): Buffer {
@@ -295,6 +303,18 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
     proceeds.set(r.date, (proceeds.get(r.date) ?? 0) + r.usd)
     units.set(r.date, (units.get(r.date) ?? 0) + r.sign)
   }
+  // Other currencies → USD at the sale day's rate, the same conversion (per day, per
+  // currency, to the cent) the revenue sync writes, so the tiles match Money.
+  const converted = new Map<string, number>(), convertedUnits = new Map<string, number>()
+  other.clear()
+  await Promise.all([...foreignBy.values()].map(async (f) => {
+    const c = await toUsd(f.amount, f.currency, f.date).catch(() => null)
+    if (!c) { other.add(f.currency); return }
+    proceeds.set(f.date, (proceeds.get(f.date) ?? 0) + c.usd)
+    units.set(f.date, (units.get(f.date) ?? 0) + f.units)
+    converted.set(f.date, (converted.get(f.date) ?? 0) + c.usd)
+    convertedUnits.set(f.date, (convertedUnits.get(f.date) ?? 0) + f.units)
+  }))
   const dates = [...byDate.keys(), ...proceeds.keys()].sort()
   // Every app ends on the newest report day in the bucket (any package's installs
   // file, or the shared sales file), not on the last row of its own file — so a
@@ -313,7 +333,11 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
   // filled in, so "last 7" means seven calendar days like the App Store series.
   const daily: PlayDay[] = []
   for (let day = dates[0]; day <= reportDate; day = addDays(day, 1)) {
-    daily.push({ date: day, installs: byDate.get(day) ?? 0, proceeds: Math.round((proceeds.get(day) ?? 0) * 100) / 100, units: units.get(day) ?? 0 })
+    const conv = converted.get(day)
+    daily.push({
+      date: day, installs: byDate.get(day) ?? 0, proceeds: Math.round((proceeds.get(day) ?? 0) * 100) / 100, units: units.get(day) ?? 0,
+      ...(conv !== undefined ? { converted: Math.round(conv * 100) / 100, convertedUnits: convertedUnits.get(day) ?? 0 } : {}),
+    })
   }
   const series = daily.slice(-35)
   const last30 = daily.slice(-30)
@@ -323,6 +347,7 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
   const byMonth = new Map<string, PlayDay[]>()
   for (const d of daily) { const k = d.date.slice(0, 7); byMonth.set(k, [...(byMonth.get(k) ?? []), d]) }
   const sameDayLastYear = `${prevYear}${reportDate.slice(4)}`
+  const firstLive = daily.find((d) => d.installs !== 0 || d.proceeds !== 0)
   return {
     reportDate, series, otherCurrencies: [...other],
     foreign: [...foreignBy.values()].sort((a, b) => a.date.localeCompare(b.date)),
@@ -334,7 +359,7 @@ export async function fetchPlay(pkg: string): Promise<PlayMetrics> {
       ytd: { ...tally(daily.filter((d) => d.date >= `${year}-01-01`)), from: `${year}-01-01`, to: reportDate },
       prevYtd: { ...tally(daily.filter((d) => d.date >= `${prevYear}-01-01` && d.date <= sameDayLastYear)), from: `${prevYear}-01-01`, to: sameDayLastYear },
       months: [...byMonth].map(([m, days]) => ({ month: m, ...tally(days) })),
-      allTime: tally(daily),
+      allTime: { ...tally(daily), ...(firstLive ? { since: firstLive.date.slice(0, 7) } : {}) },
     },
   }
 }

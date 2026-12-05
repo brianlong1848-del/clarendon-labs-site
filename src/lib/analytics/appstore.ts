@@ -24,10 +24,14 @@
 // app row to read it from while still having purchases.
 //
 // CURRENCY. Developer Proceeds is per unit, in "Currency of Proceeds" — which
-// varies by storefront (USD, CAD, EUR…). Only USD is summed into `proceeds`;
-// any other currency seen is listed in `otherCurrencies` so the dashboard can
-// say so rather than silently adding euros to dollars. Finance reports give
-// converted totals, but only monthly.
+// varies by storefront (USD, CAD, EUR…). Non-USD rows are converted to USD at
+// the report day's rate (src/lib/money/fx.ts — the same helper and the same
+// per-day, per-currency rounding as the Money revenue sync in ascRevenue.ts,
+// so the tiles match Money; 2026-12-05, before that they counted as 0). The
+// converted value sits next to the original on the row (`usd`). A currency
+// with no rate is left out and listed in `otherCurrencies`. Monthly reports
+// are converted at the 15th of their month. The Finance report stays the
+// source of truth for the exact payout.
 //
 // Reports publish with a day or two of lag. Past days never change, so each
 // day's parsed report is cached for the life of the server instance and shared
@@ -35,6 +39,8 @@
 
 import { createSign } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
+// Relative, with the extension, so `node --test` can load this file too.
+import { toUsd } from '../money/fx.ts'
 
 const API = 'https://api.appstoreconnect.apple.com'
 const WINDOW_DAYS = 30
@@ -52,6 +58,9 @@ export type Row = {
   proceeds: number // per unit
   currency: string
   country: string // storefront, ISO 3166-1 alpha-2 (e.g. "US")
+  /** Non-USD rows only: units × proceeds in USD at the report day's rate.
+   *  Absent when no rate was found (the row then counts as 0). */
+  usd?: number
 }
 
 export type AppStoreMetrics = {
@@ -61,9 +70,9 @@ export type AppStoreMetrics = {
   day: { installs: number; redownloads: number; updates: number; proceeds: number }
   /** Summed over the last 30 published days. */
   last30: { installs: number; redownloads: number; updates: number; proceeds: number; days: number }
-  /** Non-USD proceeds currencies seen in the window (not included in proceeds). */
+  /** Proceeds currencies seen in the window that had no USD rate (left out of proceeds). */
   otherCurrencies: string[]
-  /** Last-30-day installs and USD proceeds by storefront country, most installs first. */
+  /** Last-30-day installs and proceeds (in USD) by storefront country, most installs first. */
   countries: { code: string; installs: number; proceeds: number }[]
   /** One point per published day in the window, oldest first — for charts. */
   series: { date: string; installs: number; proceeds: number }[]
@@ -80,8 +89,10 @@ export type AppStoreHistory = {
   prevYtd: Tally & { from: string; to: string }
   /** Every month of last year and this year, oldest first ('2026-07'). */
   months: (Tally & { month: string })[]
-  /** Since the app's first sale or install in the data we have. */
-  allTime: Tally
+  /** Since the app's first sale or install: every completed month from the
+   *  MONTHLY reports back to the app's first month, plus this month's dailies.
+   *  `since` is that first month ('2026-07'), absent when there is nothing yet. */
+  allTime: Tally & { since?: string }
 }
 
 export function signAppStoreJWT(): string | null {
@@ -137,10 +148,35 @@ async function fetchDay(date: string, jwt: string, vendor: string): Promise<DayR
     if (res.status === 404) return 'missing' // not published yet, or no sales at all that day
     if (!res.ok) return 'error'
 
-    return parseReport(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf-8'))
+    return convertRows(parseReport(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf-8')), date)
   } catch {
     return 'error'
   }
+}
+
+/**
+ * Fills `usd` on every non-USD row: one conversion per currency for the whole
+ * report (summed first, rounded to the cent — what ascRevenue.ts writes to the
+ * revenue table), shared out across that currency's rows by amount. A currency
+ * with no rate keeps its rows without `usd`.
+ */
+export async function convertRows(rows: DayResult, rateDay: string): Promise<DayResult> {
+  if (!Array.isArray(rows)) return rows
+  const totals = new Map<string, number>()
+  for (const r of rows) {
+    const amount = r.units * r.proceeds
+    if (amount !== 0 && r.currency && r.currency !== 'USD') totals.set(r.currency, (totals.get(r.currency) ?? 0) + amount)
+  }
+  if (!totals.size) return rows
+  const perUnit = new Map<string, number>() // USD per 1 unit of the currency
+  await Promise.all(Array.from(totals, async ([cur, total]) => {
+    const c = await toUsd(total, cur, rateDay).catch(() => null)
+    if (c && total !== 0) perUnit.set(cur, c.usd / total)
+  }))
+  return rows.map((r) => {
+    const k = perUnit.get(r.currency)
+    return k === undefined ? r : { ...r, usd: r.units * r.proceeds * k }
+  })
 }
 
 function parseReport(tsv: string): DayResult {
@@ -182,7 +218,7 @@ export function getDay(date: string, jwt: string, vendor: string): Promise<DayRe
   function refetch() {
     const value = fetchDay(date, jwt, vendor)
     dayCache.set(date, { at: Date.now(), value })
-    if (dayCache.size > LOOKBACK_DAYS * 2) {
+    if (dayCache.size > LOOKBACK_DAYS * 2 + 62) { // the window, plus last month's and this month's days for the all-time total
       const oldest = Array.from(dayCache.keys()).sort()[0]
       dayCache.delete(oldest)
     }
@@ -222,7 +258,7 @@ async function fetchMonth(ym: string, jwt: string, vendor: string): Promise<DayR
     })
     if (res.status === 404) return 'missing'
     if (!res.ok) return 'error'
-    return parseReport(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf-8'))
+    return convertRows(parseReport(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf-8')), `${ym}-15`)
   } catch { return 'error' }
 }
 
@@ -240,7 +276,7 @@ function getMonth(ym: string, jwt: string, vendor: string): Promise<DayResult> {
 
 type CountryTotals = Map<string, { installs: number; proceeds: number }>
 
-function tally(rows: Row[], appleAppId: string, sku: string | null, other: Set<string>,
+export function tally(rows: Row[], appleAppId: string, sku: string | null, other: Set<string>,
                countries?: CountryTotals) {
   const t = { installs: 0, redownloads: 0, updates: 0, proceeds: 0 }
   for (const r of rows) {
@@ -254,8 +290,8 @@ function tally(rows: Row[], appleAppId: string, sku: string | null, other: Set<s
     else if (isApp && UPDATE.has(r.type)) t.updates += r.units
 
     const amount = r.units * r.proceeds
-    const usd = r.currency === 'USD' ? amount : 0
-    if (amount !== 0 && r.currency !== 'USD' && r.currency) other.add(r.currency)
+    const usd = r.currency === 'USD' ? amount : r.usd ?? 0
+    if (amount !== 0 && r.currency !== 'USD' && r.currency && r.usd === undefined) other.add(r.currency)
     t.proceeds += usd
 
     if (countries && r.country && (install || usd !== 0)) {
@@ -310,7 +346,7 @@ export async function fetchAppStore(appleAppId: string): Promise<AppStoreMetrics
   })
   series.reverse()
 
-  const history = await appHistory(appleAppId, sku, jwt, vendor, window as DayResult[], dates.slice(firstPublished, firstPublished + window.length)).catch(() => undefined)
+  const history = await appHistory(appleAppId, sku, jwt, vendor, dates[firstPublished]).catch(() => undefined)
 
   return {
     history,
@@ -325,48 +361,70 @@ export async function fetchAppStore(appleAppId: string): Promise<AppStoreMetrics
   }
 }
 
-// ─── Year to date / year over year ──────────────────────────────────────────
+// ─── Year to date / year over year / all time ───────────────────────────────
 //
-// Completed months come from Apple's MONTHLY reports; the current month (and
-// last month, until its monthly report is published) is summed from the daily
-// reports already fetched for the 30-day window. Months with no report (before
-// launch, or no sales) count as zero.
+// Completed months come from Apple's MONTHLY reports. The current month — and
+// last month, until its monthly report is published (~5 days in) — is summed
+// from the daily reports, most of them already fetched for the 30-day window.
+// Months with no report (before launch, or no sales) count as zero.
+//
+// ALL TIME reaches back to the app's first month: last year and this year are
+// always read; earlier years are read a year at a time for as long as the year
+// after them had any report at all (so an account that started last year stops
+// there, and an older one keeps going, 10 years at most). Monthly reports never
+// change once published, so each is downloaded once per server instance.
 
 const ym = (d: Date) => d.toISOString().slice(0, 7)
 const daysIn = (y: number, m0: number) => new Date(Date.UTC(y, m0 + 1, 0)).getUTCDate()
+const monthsOf = (year: number, through0 = 11) => Array.from({ length: through0 + 1 }, (_, m) => `${year}-${String(m + 1).padStart(2, '0')}`)
+const MAX_YEARS_BACK = 10
+
+/** Sum of a list of months, with the first month that has an install or proceeds. */
+export function sumAllTime(months: (Tally & { month: string })[]): Tally & { since?: string } {
+  const live = months.filter((m) => m.installs !== 0 || m.proceeds !== 0).map((m) => m.month).sort()
+  return {
+    installs: months.reduce((t, m) => t + m.installs, 0),
+    proceeds: Math.round(months.reduce((t, m) => t + m.proceeds, 0) * 100) / 100,
+    ...(live.length ? { since: live[0] } : {}),
+  }
+}
 
 async function appHistory(appleAppId: string, sku: string | null, jwt: string, vendor: string,
-                          window: DayResult[], windowDates: string[]): Promise<AppStoreHistory> {
-  const latest = windowDates[0]                       // newest published day, 'YYYY-MM-DD'
-  const now = new Date(`${latest}T12:00:00Z`)
+                          latest: string): Promise<AppStoreHistory> {
+  const now = new Date(`${latest}T12:00:00Z`)           // newest published day
   const year = now.getUTCFullYear(), m0 = now.getUTCMonth()
   const other = new Set<string>()
-  const t = (rows: DayResult) => Array.isArray(rows) ? tally(rows, appleAppId, sku, other) : { installs: 0, proceeds: 0 }
+  const t = (rows: DayResult): Tally => Array.isArray(rows) ? tally(rows, appleAppId, sku, other) : { installs: 0, proceeds: 0 }
 
-  // Daily totals by month, from the window.
-  const dailyByMonth = new Map<string, Tally & { days: Set<string> }>()
-  window.forEach((d, i) => {
-    const key = windowDates[i].slice(0, 7)
-    const x = dailyByMonth.get(key) ?? { installs: 0, proceeds: 0, days: new Set<string>() }
-    const v = t(d); x.installs += v.installs; x.proceeds += v.proceeds; x.days.add(windowDates[i])
-    dailyByMonth.set(key, x)
-  })
-
-  const keys: string[] = []
-  for (let y = year - 1; y <= year; y++) for (let m = 0; m < 12; m++) {
-    if (y === year && m > m0) break
-    keys.push(`${y}-${String(m + 1).padStart(2, '0')}`)
+  /** A month from its daily reports, the 1st through `through` (cached per day). */
+  const fromDailies = async (key: string, through: string): Promise<Tally> => {
+    const dates: string[] = []
+    for (let d = `${key}-01`; d <= through; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) dates.push(d)
+    const days = await Promise.all(dates.map((d) => getDay(d, jwt, vendor)))
+    return days.map(t).reduce((a, b) => ({ installs: a.installs + b.installs, proceeds: a.proceeds + b.proceeds }), { installs: 0, proceeds: 0 })
   }
+
   const current = ym(now)
-  const months = await Promise.all(keys.map(async (key) => {
-    if (key === current) { const d = dailyByMonth.get(key); return { month: key, installs: d?.installs ?? 0, proceeds: d?.proceeds ?? 0 } }
+  const previous = ym(new Date(Date.UTC(year, m0 - 1, 1)))
+  let anyReport = false
+  const load = (keys: string[]) => Promise.all(keys.map(async (key) => {
+    if (key === current) return { month: key, ...(await fromDailies(key, latest)) }
     const r = await getMonth(key, jwt, vendor)
-    if (Array.isArray(r)) { const v = t(r); return { month: key, ...v } }
-    // Last month before Apple publishes its monthly report: use the dailies we have.
-    const d = dailyByMonth.get(key)
-    if (d && d.days.size >= daysIn(Number(key.slice(0, 4)), Number(key.slice(5)) - 1) - 1) return { month: key, installs: d.installs, proceeds: d.proceeds }
+    if (Array.isArray(r)) { anyReport = true; return { month: key, ...t(r) } }
+    // Last month before Apple publishes its monthly report: its daily reports.
+    if (key === previous) return { month: key, ...(await fromDailies(key, `${key}-${daysIn(Number(key.slice(0, 4)), Number(key.slice(5)) - 1)}`)) }
     return { month: key, installs: 0, proceeds: 0 }
   }))
+
+  const months = await load([...monthsOf(year - 1), ...monthsOf(year, m0)])
+  // Earlier years, only while the account was already selling in the year after.
+  const earlier: (Tally & { month: string })[] = []
+  let sawLater = (await Promise.all(monthsOf(year - 1).map((k) => getMonth(k, jwt, vendor)))).some(Array.isArray)
+  for (let y = year - 2; sawLater && y >= year - MAX_YEARS_BACK; y--) {
+    anyReport = false
+    earlier.unshift(...(await load(monthsOf(y))))
+    sawLater = anyReport
+  }
 
   const sum = (list: Tally[]) => list.reduce((a, b) => ({ installs: a.installs + b.installs, proceeds: a.proceeds + b.proceeds }), { installs: 0, proceeds: 0 })
   const thisYear = months.filter((x) => x.month.startsWith(`${year}-`))
@@ -377,7 +435,6 @@ async function appHistory(appleAppId: string, sku: string | null, jwt: string, v
   const prev = sum(lastYearBefore)
   const r2 = (n: number) => Math.round(n * 100) / 100
   const ytd = sum(thisYear)
-  const all = sum(months)
   return {
     ytd: { installs: ytd.installs, proceeds: r2(ytd.proceeds), from: `${year}-01-01`, to: latest },
     prevYtd: {
@@ -386,7 +443,7 @@ async function appHistory(appleAppId: string, sku: string | null, jwt: string, v
       from: `${year - 1}-01-01`, to: `${year - 1}${latest.slice(4)}`,
     },
     months: months.map((x) => ({ ...x, proceeds: r2(x.proceeds) })),
-    allTime: { installs: all.installs, proceeds: r2(all.proceeds) },
+    allTime: sumAllTime([...earlier, ...months]),
   }
 }
 
@@ -441,9 +498,9 @@ export function fetchAppStoreCached(appleAppId: string): Promise<AppStoreMetrics
 export type AppStoreDay = {
   date: string
   installs: number
-  /** USD proceeds (other currencies are listed in otherCurrencies, not summed). */
+  /** Proceeds in USD (other currencies converted; any without a rate are listed in otherCurrencies, not summed). */
   proceeds: number
-  /** ISO-2 upper-case storefront → that day's installs + USD proceeds. */
+  /** ISO-2 upper-case storefront → that day's installs + proceeds in USD. */
   byCountry: Record<string, { installs: number; proceeds: number }>
 }
 export type AppStoreDaily = { days: AppStoreDay[]; reportDate: string | null; otherCurrencies: string[] } | null
