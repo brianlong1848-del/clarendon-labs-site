@@ -243,7 +243,7 @@ export default function Ads() {
     for (const c of countries?.countries ?? []) for (const k of c.campaigns) m.set(k, [...(m.get(k) ?? []), c.country])
     return m
   }, [countries])
-  const appsInData = useMemo(() => Array.from(new Set((d?.campaigns ?? []).map((c) => c.app_slug ?? 'shared'))).sort((a, b) => appName(a).localeCompare(appName(b))), [d])
+  const appsInData = useMemo(() => Array.from(new Set([...(d?.campaigns ?? []).map((c) => c.app_slug ?? 'shared'), ...(d?.apps ?? []).map((a) => a.app_slug)])).sort((a, b) => appName(a).localeCompare(appName(b))), [d])
   const camps = useMemo(() => (d?.campaigns ?? []).filter((c) =>
     (app === 'all' || (c.app_slug ?? 'shared') === app)
     && (platform === 'all' || c.platform === platform)
@@ -267,6 +267,18 @@ export default function Ads() {
   const filtered = app !== 'all' || platform !== 'all' || !!country
   const spend = camps.reduce((t, c) => t + c.spend_cents, 0)
   const adInstalls = camps.reduce((t, c) => t + c.installs, 0)
+  // In-app boosts and ad production come from the ledger, per app only: a platform or country filter leaves them out.
+  const ledgerView = platform === 'all' && !country
+  const pickExtras = (list: NonNullable<Data['extras']>['boosts'] | undefined) => (ledgerView ? list ?? [] : []).filter((x) => app === 'all' || (x.app_slug ?? 'shared') === app)
+  const boostItems = pickExtras(d?.extras?.boosts), productionItems = pickExtras(d?.extras?.production)
+  const boosts = boostItems.reduce((t, x) => t + x.cents, 0)
+  const production = productionItems.reduce((t, x) => t + x.cents, 0)
+  const adSpendAll = spend + boosts
+  const byMerchant = (items: typeof boostItems) => {
+    const m = new Map<string, number>()
+    for (const x of items) m.set(x.merchant, (m.get(x.merchant) ?? 0) + x.cents)
+    return Array.from(m).sort((a, b) => b[1] - a[1])
+  }
   const storesFor = (pick: 'app_store' | 'google_play') => {
     if (!d?.stores) return null
     if (app === 'all') return d.stores[pick]
@@ -381,7 +393,7 @@ export default function Ads() {
                   )}
                   {range === 'lifetime' && (
                     <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, padding: '10px 14px', borderRadius: 12, background: C.coralTint }}>
-                      All-in so far: <b style={{ color: C.loss }}>{usd(d.totals.spend_cents)}</b> spent on ads vs <b style={{ color: proceedsAll > 0 ? C.teal : C.ink }}>{usd((d.totals.proceeds_cents ?? 0) + (d.totals.google_play_proceeds_cents ?? 0))}</b> in store proceeds
+                      All-in so far: <b style={{ color: C.loss }}>{usd(d.totals.ad_spend_all_cents ?? d.totals.spend_cents)}</b> spent on ads{d.totals.ad_production_cents ? <> and <b style={{ color: C.loss }}>{usd(d.totals.ad_production_cents)}</b> making them</> : null} vs <b style={{ color: proceedsAll > 0 ? C.teal : C.ink }}>{usd((d.totals.proceeds_cents ?? 0) + (d.totals.google_play_proceeds_cents ?? 0))}</b> in store proceeds
                       {d.totals.google_play_proceeds_cents != null ? ' (App Store + Google Play)' : ' (App Store)'}.
                       <span style={{ color: C.ink2, fontSize: 12.5 }}> Every app sells a one-time $1.99–$4.99 unlock, so paid installs can’t pay back on their own.</span>
                     </p>
@@ -393,8 +405,19 @@ export default function Ads() {
                 </section>
 
                 <div className="ads-tiles">
-                  <Tile i={0} label="Ad spend" value={spend} format={(v) => usd(Math.round(v), true)} spark={daySeries.spend}
-                    sub={<span>{filtered ? 'Filtered view' : `${camps.length} campaign${camps.length === 1 ? '' : 's'} in range`}</span>} />
+                  <Tile i={0} label="Ad spend" value={adSpendAll} format={(v) => usd(Math.round(v), true)} spark={daySeries.spend}
+                    sub={<>
+                      <StoreLine logo={null} label="Platforms" value={usd(spend, true)} note="TikTok, Meta and Apple Ads, as each platform reports it" />
+                      <StoreLine logo={null} label="In-app boosts" value={ledgerView ? usd(boosts, true) : '—'}
+                        note={ledgerView ? (boostItems.length ? byMerchant(boostItems).map(([m, c]) => `${m} ${usd(c, true)}`).join(' · ') : 'Ads bought inside an app through the App Store: none in range') : 'Not split by platform or country'} />
+                      <span style={{ color: C.soft }}>{filtered ? 'Filtered view' : `${camps.length} campaign${camps.length === 1 ? '' : 's'} in range`}</span>
+                    </>} />
+                  <Tile i={4} label="Ad production" value={ledgerView ? production : null} format={(v) => usd(Math.round(v), true)}
+                    sub={ledgerView
+                      ? <>{byMerchant(productionItems).map(([m, c]) => <StoreLine key={m} logo={null} label={m} value={usd(c, true)} />)}
+                          {productionItems.length === 0 && <span style={{ color: C.soft }}>No ad-making tools paid for in range.</span>}
+                          <span style={{ display: 'flex', gap: 6 }}><span style={{ color: C.ink2 }}>All-in marketing</span><span style={{ flex: 1 }} /><b>{usd(adSpendAll + production, true)}</b></span></>
+                      : <span style={{ color: C.soft }}>Not split by platform or country.</span>} />
                   <Tile i={1} label="Installs" value={(asc?.installs ?? 0) + (play?.installs ?? 0)} format={(v) => num(Math.round(v))} spark={daySeries.installs} sparkColor={C.indigo}
                     sub={<>
                       <StoreLine logo={<AppleLogo size={11} />} label="App Store" value={num(asc?.installs)} note={asc?.covered_from ? `Covers ${asc.covered_from} → ${asc.covered_to}` : undefined} />
@@ -406,7 +429,7 @@ export default function Ads() {
                       <StoreLine logo={<AppleLogo size={11} />} label="App Store" value={usd(ascProceeds)} />
                       <StoreLine logo={<PlayLogo size={11} />} label="Google Play" value={play ? (play.error ? '—' : usd(playProceeds)) : '—'} note={play?.error ?? (play?.covered_from ? `Play sales reports cover ${play.covered_from} → ${play.covered_to}` : undefined)} />
                       {webProceeds !== 0 && <StoreLine logo={<WebLogo size={11} />} label="Website" value={usd(webProceeds)} note="Stripe checkout, after fees and refunds" />}
-                      <span style={{ display: 'flex', gap: 6 }}><span style={{ color: C.ink2 }}>{webProceeds !== 0 ? 'Blended ROAS, all sales' : 'Blended ROAS, both stores'}</span><span style={{ flex: 1 }} /><Roas v={ratio(proceedsAll, spend)} /></span>
+                      <span style={{ display: 'flex', gap: 6 }}><span style={{ color: C.ink2 }}>{webProceeds !== 0 ? 'Blended ROAS, all sales' : 'Blended ROAS, both stores'}</span><span style={{ flex: 1 }} /><Roas v={ratio(proceedsAll, adSpendAll)} /></span>
                     </>} />
                   <Tile i={3} label="Cost per scoreboard count" value={scoreApps.length && scoreCount > 0 ? scoreSpend : null} format={(v) => usd(Math.round(v / Math.max(scoreCount, 1)))}
                     sub={scoreApps.length
@@ -432,13 +455,13 @@ export default function Ads() {
                   <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 6px' }}>By app</h2>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead><tr>
-                      <th style={{ ...th, textAlign: 'left' }}>App</th><th style={th}>Spend</th><th style={th}>Ad installs</th><th style={th}>CPI</th>
+                      <th style={{ ...th, textAlign: 'left' }}>App</th><th style={th} title="What TikTok, Meta and Apple Ads report">Platforms</th><th style={th} title="Ads bought inside an app through the App Store (Money ledger)">In-app boosts</th><th style={th} title="Tools that make the ads: Creatify, Runway (Money ledger)">Ad production</th><th style={th}>Ad installs</th><th style={th}>CPI</th>
                       <th style={th}><span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><AppleLogo size={10} />Proceeds</span></th>
                       <th style={th}><span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><PlayLogo size={10} />Proceeds</span></th>
                       <th style={th} title="(App Store + Google Play proceeds) ÷ ad spend">Blended ROAS</th>
                     </tr></thead>
                     <tbody>
-                      {d.apps.length === 0 && <tr><td colSpan={7} style={{ ...td, textAlign: 'left', color: C.soft }}>No ad spend in this window — nothing has been bought.</td></tr>}
+                      {d.apps.length === 0 && <tr><td colSpan={9} style={{ ...td, textAlign: 'left', color: C.soft }}>No ad spend in this window — nothing has been bought.</td></tr>}
                       {d.apps.filter((a) => app === 'all' || a.app_slug === app).map((a) => (
                         <tr key={a.app_slug} className="ads-row">
                           <td style={{ ...td, textAlign: 'left', fontWeight: 650, boxShadow: `inset 4px 0 0 ${appAccent(a.app_slug)}`, paddingLeft: 14 }}>
@@ -446,7 +469,8 @@ export default function Ads() {
                               {a.app_slug === 'shared' ? 'Shared' : <AppTag id={a.app_slug} name={a.app_name ?? appName(a.app_slug)} size={18} />}<StatePill state={a.ads_state} />
                             </span>
                           </td>
-                          <td style={td}>{usd(a.spend_cents)}</td><td style={td}>{num(a.installs)}</td><td style={td}>{usd(a.cpi_cents)}</td>
+                          <td style={td}>{usd(a.spend_cents)}</td><td style={td}>{a.boost_cents ? usd(a.boost_cents) : '—'}</td><td style={td}>{a.ad_production_cents ? usd(a.ad_production_cents) : '—'}</td>
+                          <td style={td}>{num(a.installs)}</td><td style={td}>{usd(a.cpi_cents)}</td>
                           <td style={td}>{usd(a.proceeds_cents)}</td><td style={td}>{a.google_play_proceeds_cents == null ? '—' : usd(a.google_play_proceeds_cents)}</td>
                           <td style={td}><Roas v={a.blended_roas_all ?? a.blended_roas} /></td>
                         </tr>

@@ -8,6 +8,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { studioDb } from './studioDb'
+import { buildAdExtras, type AdExtraRow, type AdExtras } from './adExtras'
 import { appName, campaignLabel, goalWord } from '@/lib/ads/labels'
 import { PAUSED_SINCE, activeExceptions, bannerHeadline, currentStrategy, type AdException, type AppStrategy, type BannerMode, type GateStep } from '@/lib/ads/strategy'
 import { APP_STORE_IDS, PLAY_PACKAGE_IDS } from '@/lib/ads/store'
@@ -280,6 +281,22 @@ export type AdsStrategyBlock = {
   exceptions?: (AdException & { app_slug: string; name: string; spend_7d_cents: number })[]
 }
 
+// ─── Ad costs no ads API reports (2026-12-05) ───────────────────────────────
+//
+// From the Money ledger (view v_ad_extras, sorted by ad_tx_kind in SQL):
+//   boost       an ad bought inside an app through the App Store / Google Play
+//               (Meta "Funds for ads", TikTok Promote). Part of ad spend.
+//   production  tools that make the ads (Creatify, Runway). Shown beside ad spend.
+// Card payments to an ad platform are not here: that spend is in ad_spend.
+
+export type { AdExtraRow, AdExtraItem, AdExtras } from './adExtras'
+
+/** The boost and production rows through the signed-in session (RLS applies). Empty when the view is missing. */
+export async function adExtrasForSession(sb: SupabaseClient, since: string): Promise<AdExtras> {
+  const r = await sb.from('v_ad_extras').select('posted_on,app_slug,kind,merchant,amount_cents').gte('posted_on', since).order('posted_on', { ascending: false }).limit(2000)
+  return buildAdExtras(r.error ? [] : (r.data ?? []) as AdExtraRow[], since)
+}
+
 /** What GET /api/money/ads returns. Everything added on 2026-11-14 is optional. */
 export type AdsApiResponse = Omit<AdsReport, 'campaigns' | 'totals' | 'apps'> & {
   range?: AdsRange
@@ -293,8 +310,18 @@ export type AdsApiResponse = Omit<AdsReport, 'campaigns' | 'totals' | 'apps'> & 
     google_play_installs?: number | null
     /** (App Store + Google Play proceeds) ÷ ad spend. */
     blended_roas_all?: number | null
+    /** 2026-12-05. spend_cents stays what the ad platforms report (it drives CPI); these add what no API reports. */
+    boost_cents?: number
+    /** Platforms + in-app boosts: the "Ad spend" figure. */
+    ad_spend_all_cents?: number
+    /** Tools that make the ads (Creatify, Runway). Not part of ad spend. */
+    ad_production_cents?: number
   }
+  /** The ledger rows behind boost_cents and ad_production_cents. */
+  extras?: Pick<AdExtras, 'boosts' | 'production'>
   apps: (AdsReport['apps'][number] & {
+    boost_cents?: number
+    ad_production_cents?: number
     app_name?: string
     google_play_proceeds_cents?: number
     app_store_installs?: number | null

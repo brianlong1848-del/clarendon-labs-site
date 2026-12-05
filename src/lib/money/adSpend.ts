@@ -9,6 +9,11 @@
 // Installs: TikTok reports SKAdNetwork installs separately from its own
 // attributed installs; we take the attributed figure and fall back to SKAN
 // when it's zero, so the two are never added together. Same for purchase value.
+//
+// Deleted campaigns: TikTok's report leaves them out unless asked, so every
+// report here filters campaign_status STATUS_ALL. Without it a campaign deleted
+// before its days were synced never shows up (Rolligan's July 2026 "App
+// promotion", $200, found 2026-12-05).
 
 export type CampaignDay = {
   platform: 'tiktok' | 'meta' | 'apple'
@@ -28,6 +33,9 @@ export type CampaignDay = {
 import { tiktokCall, tiktokToken } from '@/lib/analytics/tiktok'
 
 const METRICS = ['campaign_name', 'spend', 'impressions', 'clicks', 'conversion', 'app_install', 'skan_app_install', 'total_purchase_value', 'skan_total_purchase_value', 'currency']
+
+/** Report filter that keeps deleted campaigns in. */
+const ALL_CAMPAIGNS = JSON.stringify([{ field_name: 'campaign_status', filter_type: 'IN', filter_value: JSON.stringify(['STATUS_ALL']) }])
 
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -56,7 +64,7 @@ export async function tiktokCampaignDays(advertiserId: string, start: string, en
         data = await tiktokCall('/report/integrated/get/', { query: {
           advertiser_id: advertiserId, report_type: 'BASIC', data_level: 'AUCTION_CAMPAIGN',
           dimensions: JSON.stringify(['campaign_id', 'stat_time_day']), metrics: JSON.stringify(METRICS),
-          start_date: from, end_date: to, page: String(page), page_size: '1000',
+          filtering: ALL_CAMPAIGNS, start_date: from, end_date: to, page: String(page), page_size: '1000',
         } })
       } catch (e) {
         const m = (e as Error).message
@@ -82,4 +90,23 @@ export async function tiktokCampaignDays(advertiserId: string, start: string, en
     }
   }
   return rows
+}
+
+/** The account's lifetime spend as TikTok reports it (cents, deleted campaigns included). */
+export async function tiktokLifetimeCents(advertiserId: string): Promise<number> {
+  const data: any = await tiktokCall('/report/integrated/get/', { query: {
+    advertiser_id: advertiserId, report_type: 'BASIC', data_level: 'AUCTION_ADVERTISER',
+    dimensions: JSON.stringify(['advertiser_id']), metrics: JSON.stringify(['spend']), query_lifetime: 'true',
+  } })
+  return Math.round((data?.list ?? []).reduce((t: number, r: any) => t + n(r.metrics?.spend), 0) * 100)
+}
+
+/** The day each ad account was opened (ISO), the earliest it can have spent. */
+export async function tiktokAccountStarts(advertiserIds: string[]): Promise<Record<string, string>> {
+  if (!advertiserIds.length) return {}
+  const data: any = await tiktokCall('/advertiser/info/', { query: { advertiser_ids: JSON.stringify(advertiserIds), fields: JSON.stringify(['advertiser_id', 'create_time']) } })
+  const out: Record<string, string> = {}
+  // One day early: create_time is UTC, report days are in the account's time zone.
+  for (const a of data?.list ?? []) if (a.create_time) out[String(a.advertiser_id)] = iso(new Date(Number(a.create_time) * 1000 - 86400000))
+  return out
 }

@@ -109,7 +109,9 @@ type Row = {
   }[]
 }
 
-export async function appleCampaignDays(start: string, end: string): Promise<AppleCampaignDay[] | { error: string }> {
+/** `includeDeleted` asks for deleted campaigns too (the lifetime reconciliation):
+ *  without it a campaign deleted before its days were synced would be missed. */
+export async function appleCampaignDays(start: string, end: string, opts: { includeDeleted?: boolean } = {}): Promise<AppleCampaignDay[] | { error: string }> {
   if (!appleAdsConfigured()) return { error: 'Apple Ads API not connected (APPLE_ADS_* env vars)' }
   const slugByAdam = new Map(analyticsRegistry().map((a) => [a.appStoreId, a.id]))
   const out: AppleCampaignDay[] = []
@@ -120,7 +122,10 @@ export async function appleCampaignDays(start: string, end: string): Promise<App
           const data = await call<{ reportingDataResponse?: { row?: Row[] }; pagination?: { totalResults?: number; itemsPerPage?: number } }>(
             '/reports/campaigns', { method: 'POST', orgId: org, body: {
               startTime: from, endTime: to, granularity: 'DAILY', timeZone: 'ORTZ',
-              selector: { orderBy: [{ field: 'campaignId', sortOrder: 'ASCENDING' }], pagination: { offset, limit: 1000 } },
+              selector: {
+                orderBy: [{ field: 'campaignId', sortOrder: 'ASCENDING' }], pagination: { offset, limit: 1000 },
+                ...(opts.includeDeleted ? { conditions: [{ field: 'deleted', operator: 'IN', values: ['true', 'false'] }] } : {}),
+              },
               returnRecordsWithNoMetrics: false, returnRowTotals: false, returnGrandTotals: false,
             } })
           const rows = data?.reportingDataResponse?.row ?? []

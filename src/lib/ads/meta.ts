@@ -487,7 +487,7 @@ export async function metaCampaignInfo(): Promise<Map<string, MetaCampaignInfo>>
 /** Campaign × day rows for the shared ad account. The app comes from the
  *  promotion that created the campaign, else the "<App> · …" name prefix
  *  (so campaigns made by hand in Ads Manager split correctly too). */
-export async function metaCampaignDays(start: string, end: string): Promise<MetaCampaignDay[] | { error: string }> {
+export async function metaCampaignDays(start: string | 'lifetime', end: string): Promise<MetaCampaignDay[] | { error: string }> {
   if (!token()) return { error: 'META_ACCESS_TOKEN is not set' }
   const promos = await rest<Pick<Promotion, 'app_id' | 'campaign_id'>[]>('studio_promotions?campaign_id=not.is.null&select=app_id,campaign_id').catch(() => [])
   const byCampaign = new Map(promos.map((p) => [p.campaign_id!, p.app_id]))
@@ -502,7 +502,8 @@ export async function metaCampaignDays(start: string, end: string): Promise<Meta
   const rows: MetaCampaignDay[] = []
   let url: string | null = `${G}/${act()}/insights?${new URLSearchParams({
     level: 'campaign', time_increment: '1', limit: '500',
-    time_range: JSON.stringify({ since: start, until: end }),
+    // 'lifetime' = every day Meta still holds (back to the account's first spend).
+    ...(start === 'lifetime' ? { date_preset: 'maximum' } : { time_range: JSON.stringify({ since: start, until: end }) }),
     fields: 'campaign_id,campaign_name,spend,impressions,reach,cpm,ctr,clicks,actions,action_values,account_currency,video_play_actions,video_15_sec_watched_actions,video_p100_watched_actions',
     access_token: token()!,
   })}`
@@ -532,6 +533,20 @@ export async function metaCampaignDays(start: string, end: string): Promise<Meta
   } catch (e) { return { error: `Meta report failed: ${(e as Error).message}` } }
   return rows
 }
+
+/** An ad account's lifetime spend as Meta reports it (cents; deleted campaigns
+ *  are in the account total). Defaults to the shared account. Throws when the
+ *  token can't read the account. */
+export async function metaLifetimeCents(accountId: string = adAccountId()): Promise<number> {
+  if (!token()) throw new Error('META_ACCESS_TOKEN is not set')
+  const body: any = await get(`act_${accountId.replace(/^act_/, '')}/insights`, { date_preset: 'maximum', fields: 'spend', level: 'account' })
+  return Math.round((body.data ?? []).reduce((t: number, r: any) => t + Number(r.spend ?? 0), 0) * 100)
+}
+
+/** Ad accounts whose ads were bought inside the Instagram / Facebook app
+ *  through the App Store ("Funds for ads"). Their spend is in the Money ledger
+ *  as in-app boosts, never in ad_spend. */
+export const metaInAppAccounts = () => (process.env.META_INAPP_AD_ACCOUNT_IDS || '863234690988067').split(',').map((s) => s.trim().replace(/^act_/, '')).filter(Boolean)
 
 // ── Saved audience presets (built-ins are in ./presets.ts) ───────────────────
 

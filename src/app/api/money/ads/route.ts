@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { consoleAuthed } from '@/lib/console'
 import { supabaseServer } from '@/lib/supabase/server'
-import { ADS_RANGES, adsReportForSession, rangeWindow, storeSplit, strategyBlock, type AdsApiResponse, type AdsRange } from '@/lib/money/adsReport'
+import { ADS_RANGES, adExtrasForSession, adsReportForSession, rangeWindow, storeSplit, strategyBlock, type AdsApiResponse, type AdsRange } from '@/lib/money/adsReport'
 import { adsState } from '@/lib/ads/strategy'
 import { appName } from '@/lib/ads/labels'
 import { scoreboardCounts, yulepickGate } from '@/lib/money/scoreboard'
@@ -36,7 +36,10 @@ export async function GET(req: Request) {
   const range = rangeParam && ADS_RANGES.includes(rangeParam) ? rangeParam : undefined
   const win = range ? rangeWindow(range) : { days: Math.min(Math.max(Number(q.get('days')) || 30, 1), 365), since: undefined }
   let report
-  try { report = await adsReportForSession(await supabaseServer(), win.days, { since: win.since }) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
+  const sb = await supabaseServer()
+  try { report = await adsReportForSession(sb, win.days, { since: win.since }) } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
+  // In-app boosts and ad production from the ledger (never fails the page).
+  const extras = await adExtrasForSession(sb, report.since).catch(() => undefined)
   const timeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))])
   const [media, stores, counts, yGate] = await Promise.all([
     Promise.all(report.campaigns.map(async (c) =>
@@ -61,14 +64,21 @@ export async function GET(req: Request) {
       google_play_proceeds_cents: stores ? playTotal : undefined,
       app_store_installs: stores?.app_store.installs,
       google_play_installs: stores?.google_play.installs,
-      blended_roas_all: ratio(report.totals.proceeds_cents + playTotal, report.totals.spend_cents),
+      blended_roas_all: ratio(report.totals.proceeds_cents + playTotal, report.totals.spend_cents + (extras?.boost_cents ?? 0)),
+      boost_cents: extras?.boost_cents, ad_production_cents: extras?.production_cents,
+      ad_spend_all_cents: extras ? report.totals.spend_cents + extras.boost_cents : undefined,
     },
-    apps: report.apps.map((a) => {
+    extras: extras ? { boosts: extras.boosts, production: extras.production } : undefined,
+    // An app with boosts or production but no campaign in the window still gets its row.
+    apps: [...report.apps, ...Object.keys(extras?.by_app ?? {}).filter((slug) => !report.apps.some((a) => a.app_slug === slug)).map((slug) => ({
+      app_slug: slug, spend_cents: 0, installs: 0, clicks: 0, impressions: 0, cpi_cents: null, proceeds_cents: 0, web_proceeds_cents: 0, blended_roas: null, platform_value_cents: 0,
+    }))].map((a) => {
       const s = playBy.get(a.app_slug)
       const play = s?.google_play?.proceeds_cents ?? 0
       return { ...a, app_name: appName(a.app_slug === 'shared' ? null : a.app_slug), google_play_proceeds_cents: s?.google_play ? play : undefined,
         app_store_installs: s?.app_store?.installs, google_play_installs: s?.google_play?.installs,
-        blended_roas_all: ratio(a.proceeds_cents + play, a.spend_cents), ads_state: adsState(a.app_slug) }
+        blended_roas_all: ratio(a.proceeds_cents + play, a.spend_cents + (extras?.by_app[a.app_slug]?.boost_cents ?? 0)), ads_state: adsState(a.app_slug),
+        boost_cents: extras ? extras.by_app[a.app_slug]?.boost_cents ?? 0 : undefined, ad_production_cents: extras ? extras.by_app[a.app_slug]?.production_cents ?? 0 : undefined }
     }),
     campaigns: report.campaigns.map((c) => ({ ...c, ...mediaFields(media.get(`${c.platform}:${c.campaign_id}`)?.media), ad_count: media.get(`${c.platform}:${c.campaign_id}`)?.ad_count })),
     stores,
