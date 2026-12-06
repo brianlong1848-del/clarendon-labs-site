@@ -14,10 +14,13 @@
 //            breakdowns=country,region. Meta does not return installs (an
 //            off-Meta action) with the region breakdown, so Meta region rows
 //            carry spend, impressions and clicks; installs are on the country row.
-//   Apple  — /reports/campaigns grouped by countryOrRegion and by adminArea.
-//            Apple folds areas under 100 impressions into "other" (skipped
-//            here, still inside the country row) and serves daily rows for the
-//            last 90 days only.
+//   Apple  — /reports/campaigns grouped by countryOrRegion (daily; Apple
+//            serves daily rows for the last 90 days only) and by
+//            [countryCode, adminArea]. Apple folds areas under 100 impressions
+//            into "other", which at daily grain swallows every area of a small
+//            campaign, so areas are pulled as one total per calendar month and
+//            stored on the month's first day. "other" is skipped (it is still
+//            inside the country row).
 //
 // Every platform writes a whole-country row (region_code '') per day, which is
 // what the country screen's "Ad results" tile adds up, plus its region rows.
@@ -209,7 +212,23 @@ export async function metaRegionDays(start: string, end: string, appOf: (campaig
 type AppleRow = {
   other?: boolean
   metadata?: Record<string, unknown>
-  granularity?: { date?: string; impressions?: number; taps?: number; totalInstalls?: number; tapInstalls?: number; viewInstalls?: number; installs?: number; localSpend?: { amount?: string | number; currency?: string } }[]
+  granularity?: AppleCell[]
+  total?: AppleCell
+}
+type AppleCell = { date?: string; impressions?: number; taps?: number; totalInstalls?: number; tapInstalls?: number; viewInstalls?: number; installs?: number; localSpend?: { amount?: string | number; currency?: string } }
+
+/** Calendar months overlapping [start, end], each clipped to the range's end. */
+function months(start: string, end: string): [string, string][] {
+  const out: [string, string][] = []
+  let y = Number(start.slice(0, 4)), m = Number(start.slice(5, 7))
+  while (out.length < 36) {
+    const first = `${y}-${String(m).padStart(2, '0')}-01`
+    if (first > end) break
+    const last = iso(new Date(Date.UTC(y, m, 0)))
+    out.push([first, last < end ? last : end])
+    if (++m > 12) { m = 1; y++ }
+  }
+  return out
 }
 
 export async function appleRegionDays(start: string, end: string, appOf: (campaignId: string) => string | null): Promise<RegionPull> {
@@ -217,16 +236,18 @@ export async function appleRegionDays(start: string, end: string, appOf: (campai
   const notes: string[] = []
   // Daily rows only reach 90 days back.
   const floor = iso(new Date(Date.now() - 89 * 86400000))
-  if (start < floor) { notes.push(`Apple serves daily rows for 90 days only: started at ${floor}`); start = floor }
+  const asked = start
+  if (start < floor) { notes.push(`Apple serves daily rows for 90 days only: country rows start at ${floor}`); start = floor }
   const rows: RegionDay[] = []
-  const report = async (org: string, from: string, to: string, groupBy: string[]) => {
+  const report = async (org: string, from: string, to: string, groupBy: string[], daily = true) => {
     const out: AppleRow[] = []
     for (let offset = 0, page = 0; page < 30; page++) {
       const data = await appleAdsCall<{ reportingDataResponse?: { row?: AppleRow[] }; pagination?: { totalResults?: number } }>(
         '/reports/campaigns', { method: 'POST', orgId: org, body: {
-          startTime: from, endTime: to, granularity: 'DAILY', timeZone: 'ORTZ', groupBy,
+          startTime: from, endTime: to, timeZone: 'ORTZ', groupBy, ...(daily ? { granularity: 'DAILY' } : {}),
           selector: { orderBy: [{ field: 'campaignId', sortOrder: 'ASCENDING' }], pagination: { offset, limit: 1000 } },
-          returnRecordsWithNoMetrics: false, returnRowTotals: false, returnGrandTotals: false,
+          // Without a granularity Apple requires row totals (one cell per row).
+          returnRecordsWithNoMetrics: false, returnRowTotals: !daily, returnGrandTotals: false,
         } })
       const got = data?.reportingDataResponse?.row ?? []
       out.push(...got)
@@ -235,16 +256,16 @@ export async function appleRegionDays(start: string, end: string, appOf: (campai
     }
     return out
   }
-  const add = async (r: AppleRow, place: (m: Record<string, unknown>) => { country: string; region_code: string; region_name: string | null } | null) => {
+  const add = async (r: AppleRow, place: (m: Record<string, unknown>) => { country: string; region_code: string; region_name: string | null } | null, monthStart?: string) => {
     const m = r.metadata ?? {}
     const where = place(m)
     if (!where) return
     const campaign_id = String(m.campaignId ?? '')
     const app = appOf(campaign_id)
-    for (const g of r.granularity ?? []) {
+    for (const g of monthStart ? (r.total ? [r.total] : []) : r.granularity ?? []) {
       const spend = n(g.localSpend?.amount), impressions = n(g.impressions)
       if (!spend && !impressions) continue
-      const day = String(g.date ?? '').slice(0, 10)
+      const day = monthStart ?? String(g.date ?? '').slice(0, 10)
       const cur = (g.localSpend?.currency ?? 'USD').toUpperCase()
       let usd = spend
       if (cur !== 'USD' && spend) {
@@ -265,33 +286,28 @@ export async function appleRegionDays(start: string, end: string, appOf: (campai
         for (const r of await report(org, from, to, ['countryOrRegion'])) {
           await add(r, (m) => ({ country: cc(m.countryOrRegion ?? m.countryCode), region_code: '', region_name: null }))
         }
-        // The docs list adminArea as a groupBy value but don't show its row
-        // format or say what it pairs with at campaign level, so try the
-        // pairings in turn and read whichever shape comes back.
-        let areas: AppleRow[] | null = null
-        let failure = ''
-        for (const groupBy of [['countryOrRegion', 'adminArea'], ['countryCode', 'adminArea'], ['adminArea']]) {
-          try { areas = await report(org, from, to, groupBy); if (!notes.some((x) => x.startsWith('adminArea'))) notes.push(`adminArea grouped as [${groupBy.join(', ')}]`); break }
-          catch (e) { failure = (e as Error).message }
-        }
-        if (!areas) { notes.push(`adminArea report refused: ${failure.slice(0, 160)}`); continue }
-        if (areas[0]?.metadata && !notes.some((x) => x.startsWith('sample'))) {
-          const m = areas[0].metadata
-          notes.push(`sample adminArea=${JSON.stringify(m.adminArea)} countryOrRegion=${JSON.stringify(m.countryOrRegion)} countryCode=${JSON.stringify(m.countryCode)}`)
-        }
+      }
+      // Areas: one total per calendar month (see the header). The docs list
+      // adminArea as a groupBy value without showing its row format; Apple
+      // refuses it with countryOrRegion and takes it with countryCode.
+      let other = 0, named = 0
+      for (const [from, to] of months(asked, end)) {
+        let areas: AppleRow[]
+        try { areas = await report(org, from, to, ['countryCode', 'adminArea'], false) }
+        catch (e) { notes.push(`adminArea report refused for ${from}: ${(e as Error).message.slice(0, 160)}`); continue }
         for (const r of areas) {
-          if (r.other) continue
-          await add(r, (m) => {
-            // Seen as "US|CA" in Apple's targeting API; a bare name is handled too.
-            const raw = String(m.adminArea ?? '').trim()
-            if (!raw || /^other$/i.test(raw)) return null
-            const parts = raw.split('|')
-            const name = parts[parts.length - 1].trim()
-            const country = cc(parts.length > 1 ? parts[0] : m.countryOrRegion ?? m.countryCode)
-            return name ? { country, region_code: regionSlug(name), region_name: name } : null
-          })
+          const m = r.metadata ?? {}
+          const raw = String(m.adminArea ?? '').trim()
+          if (r.other || !raw || /^other$/i.test(raw)) { other++; continue }
+          if (!named++) notes.push(`sample area: adminArea=${JSON.stringify(m.adminArea)} countryCode=${JSON.stringify(m.countryCode)} countryOrRegion=${JSON.stringify(m.countryOrRegion)}`)
+          // Seen as "US|CA" in Apple's targeting API; a bare name is handled too.
+          const parts = raw.split('|')
+          const name = parts[parts.length - 1].trim()
+          const country = cc(parts.length > 1 ? parts[0] : m.countryCode ?? m.countryOrRegion)
+          if (name) await add(r, () => ({ country, region_code: regionSlug(name), region_name: name }), from)
         }
       }
+      notes.push(`areas: ${named} named, ${other} folded into "other" (under 100 impressions)`)
     }
   } catch (e) { return { error: `Apple Ads: ${(e as Error).message}` } }
   return { rows: mergeRegionDays(rows), notes }

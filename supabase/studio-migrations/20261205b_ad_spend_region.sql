@@ -54,3 +54,7 @@ language sql stable security invoker set search_path = public as $$
 $$;
 revoke all on function public.ad_region_totals(uuid, text, text) from public, anon;
 grant execute on function public.ad_region_totals(uuid, text, text) to authenticated, service_role;
+
+-- Applied 2026-12-05 as migration ad_spend_region_grants: the same table
+-- privileges as ad_spend (RLS still gates `authenticated`; anon gets nothing).
+grant select, insert, update, delete on public.ad_spend_region to authenticated, service_role;
