@@ -117,9 +117,10 @@ export async function GET(req: Request) {
   const read = async (fn: () => Promise<number>): Promise<{ lifetime_cents: number | null; error?: string }> => {
     try { return { lifetime_cents: await fn() } } catch (e) { return { lifetime_cents: null, error: failed(e) } }
   }
-  const lifetimes = async (): Promise<LifetimeAccount[]> => {
+  const lifetimes = async (): Promise<LifetimeAccount[] | { error: string }> => {
     const boosts = await db.select<{ merchant: string | null; amount_cents: number }[]>('v_ad_extras', `select=merchant,amount_cents&owner_id=eq.${db.owner}&kind=eq.boost`)
-    const metaBoosts = (boosts.ok ? boosts.data ?? [] : []).filter((b) => /meta|instagram|facebook/i.test(b.merchant ?? '')).reduce((t, b) => t + Number(b.amount_cents), 0)
+    if (!boosts.ok) return { error: boosts.error }
+    const metaBoosts = (boosts.data ?? []).filter((b) => /meta|instagram|facebook/i.test(b.merchant ?? '')).reduce((t, b) => t + Number(b.amount_cents), 0)
     const inApp = metaInAppAccounts()
     const [tiktok, metaShared, metaInApp] = await Promise.all([
       Promise.all(tiktokApps.map(async (a): Promise<LifetimeAccount> => ({ platform: 'tiktok', advertiser_id: a.advertiserId, label: `TikTok · ${appName(a.id)}`, ...(await read(() => tiktokLifetimeCents(a.advertiserId))) }))),
@@ -134,13 +135,18 @@ export async function GET(req: Request) {
     const apple = Object.entries(appleByOrg ?? {}).map(([org, cents]): LifetimeAccount => ({ platform: 'apple', advertiser_id: org, label: 'Apple Ads', lifetime_cents: cents }))
     return [...tiktok, ...metaShared, ...metaInApp, ...apple]
   }
-  const stored = async () => {
+  // What ad_spend holds per account. Unreadable must never look like "holds $0": that would
+  // flag every account and send a false alarm (it did once, 2026-12-05, before the view's grant).
+  const stored = async (): Promise<StoredAccount[] | { error: string }> => {
     const r = await db.select<StoredAccount[]>('v_ad_spend_by_account', `select=platform,advertiser_id,spend_cents&owner_id=eq.${db.owner}`)
-    return r.ok ? r.data ?? [] : []
+    return r.ok ? r.data ?? [] : { error: r.error }
   }
 
+  const held = await stored()
+  if ('error' in held) return NextResponse.json({ ok: true, window: { start, end }, results, reconcile_error: held.error })
   const accounts = await lifetimes()
-  let rows = reconcile(accounts, await stored())
+  if ('error' in accounts) return NextResponse.json({ ok: true, window: { start, end }, results, reconcile_error: accounts.error })
+  let rows = reconcile(accounts, held)
   const backfilled: Record<string, Outcome> = {}
   // Re-pull from the first spend: the accounts that are off, or all of them on ?backfill=1.
   const wants = (platform: string, id: string) => forceBackfill || rows.some((r) => r.platform === platform && r.advertiser_id === id && r.off && r.against !== 'ledger')
@@ -157,7 +163,11 @@ export async function GET(req: Request) {
   if (process.env.META_ACCESS_TOKEN && wants('meta', adAccountId())) {
     backfilled.meta = Date.now() - began > 45_000 ? { skipped: 'out of time, runs again next sync' } : await syncMeta(db, 'lifetime', end)
   }
-  if (Object.keys(backfilled).length) rows = reconcile(accounts, await stored())
+  if (Object.keys(backfilled).length) {
+    const after = await stored()
+    if ('error' in after) return NextResponse.json({ ok: true, window: { start, end }, results, backfilled, reconcile_error: after.error })
+    rows = reconcile(accounts, after)
+  }
 
   const notice = reconcileNotice(rows, end)
   const sent = notice ? await notify({ kind: 'money', title: notice.title, body: notice.body, link: 'studio://money/ads', dedupe: notice.dedupe }) : undefined

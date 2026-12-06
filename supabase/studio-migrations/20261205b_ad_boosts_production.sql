@@ -126,3 +126,8 @@ create or replace view public.v_ad_spend_by_account with (security_invoker = tru
   select owner_id, platform, advertiser_id, sum(spend_cents)::bigint as spend_cents, min(day) as first_day, max(day) as last_day
   from public.ad_spend
   group by owner_id, platform, advertiser_id;
+
+-- New views get no SELECT by default in this project: without these the Money
+-- → Ads page shows no boosts and the cron reads every account as holding $0.
+grant select on public.v_ad_extras, public.v_ad_spend_by_account to authenticated, service_role;
+grant execute on function public.ad_tx_kind(text) to authenticated, service_role;
