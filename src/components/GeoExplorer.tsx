@@ -102,8 +102,8 @@ export function GeoExplorer({ pw, app, accent = C.mint, title }: { pw: string; a
       <p style={{ fontSize: 12.5, color: C.soft, margin: '6px 0 16px' }}>
         {country
           ? adsOnMap
-            ? `${plural(detail?.ads.regionType ?? detail?.regionType ?? 'Region')} shaded by ad spend, all time. Apple and Google report downloads and money per country only.`
-            : `${detail ? plural(detail.regionType) : 'Regions'} shaded by Instagram followers. Apple only reports downloads and money per country.`
+            ? `${plural(detail?.ads.regionType ?? detail?.regionType ?? 'Region').replace(/^./, (c) => c.toUpperCase())} shaded by ad spend, all time. Apple and Google report downloads and money per country only.`
+            : `${(detail ? plural(detail.regionType) : 'Regions').replace(/^./, (c) => c.toUpperCase())} shaded by Instagram followers. Apple only reports downloads and money per country.`
           : `${METRICS.find((m) => m.key === metric)!.hint}${world?.reportDate ? ` · through ${world.reportDate}` : ''} · click a country to zoom in`}
       </p>
       {error && <p style={{ color: C.red, fontSize: 13 }}>{error}</p>}

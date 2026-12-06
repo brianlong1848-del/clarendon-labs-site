@@ -32,6 +32,11 @@ const GB_NATIONS: Record<string, { code: string; name: string }> = {
   wales: { code: 'GB-WLS', name: 'Wales' }, wls: { code: 'GB-WLS', name: 'Wales' },
   'northern-ireland': { code: 'GB-NIR', name: 'Northern Ireland' }, nir: { code: 'GB-NIR', name: 'Northern Ireland' },
 }
+// Shapes whose map name collides with another's: the US map calls the District
+// of Columbia "Washington", the same as the state.
+const ALIAS: Record<string, Record<string, { code: string; name: string }>> = {
+  US: { 'district-columbia': { code: 'US-DC', name: 'District of Columbia' }, 'washington-d-c': { code: 'US-DC', name: 'District of Columbia' } },
+}
 /** Which UK nation a GB map shape belongs to (everything unlisted is England). */
 export const gbNationOf = (shapeCode: string) => GB_NATION.get(shapeCode) ?? 'GB-ENG'
 
@@ -85,8 +90,11 @@ export function adTotals(rows: RegionTotalRow[]): AdTotals {
  *  shapes; most spend first, then installs. */
 export function resolveAdRegions(country: string, rows: RegionTotalRow[], shapes: ShapeProps[]): AdRegion[] {
   const cc = country.toUpperCase()
+  const alias = ALIAS[cc] ?? {}
+  const aliased = new Set(Object.values(alias).map((a) => a.code))
   const bySlug = new Map<string, ShapeProps[]>()
   for (const s of shapes) {
+    if (aliased.has(s.c)) continue
     const k = regionSlug(s.n)
     bySlug.set(k, [...(bySlug.get(k) ?? []), s])
   }
@@ -99,6 +107,10 @@ export function resolveAdRegions(country: string, rows: RegionTotalRow[], shapes
     const tries = [slug, ...(r.region_name ?? '').split(',').map((p) => regionSlug(p)).filter(Boolean)]
     let hit: { code: string; name: string; shapes: string[] } | null = null
     for (const k of tries) {
+      const a = alias[k]
+      if (a) { hit = { code: a.code, name: a.name, shapes: shapes.some((s) => s.c === a.code) ? [a.code] : [] }; break }
+    }
+    if (!hit) for (const k of tries) {
       const named = bySlug.get(k)
       if (named) { hit = { code: named[0].c, name: named[0].n, shapes: named.map((s) => s.c) }; break }
     }

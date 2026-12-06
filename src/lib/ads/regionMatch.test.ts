@@ -9,7 +9,7 @@ const row = (p: Partial<RegionTotalRow>): RegionTotalRow => ({
   country: 'US', region_code: '', region_name: null, platform: 'tiktok', spend_cents: 0, impressions: 0, clicks: 0, installs: 0,
   spend_cents_30d: 0, installs_30d: 0, first_day: null, last_day: null, ...p,
 })
-const US = [{ c: 'US-CA', n: 'California', t: 'State' }, { c: 'US-NY', n: 'New York', t: 'State' }, { c: 'US-DC', n: 'District of Columbia', t: 'Federal District' }]
+const US = [{ c: 'US-CA', n: 'California', t: 'State' }, { c: 'US-NY', n: 'New York', t: 'State' }, { c: 'US-DC', n: 'Washington', t: 'Federal District' }, { c: 'US-WA', n: 'Washington', t: 'State' }]
 const GB = [{ c: 'GB-EDH', n: 'Edinburgh' }, { c: 'GB-GLG', n: 'Glasgow' }, { c: 'GB-CRF', n: 'Cardiff' }, { c: 'GB-BFS', n: 'Belfast' }, { c: 'GB-MAN', n: 'Manchester' }, { c: 'GB-KEN', n: 'Kent' }]
 
 test('slugs are stable across platforms', () => {
@@ -37,6 +37,14 @@ test('Apple admin-area codes and comma names match shapes', () => {
     row({ region_code: 'washington-district-columbia', region_name: 'Washington, District of Columbia', platform: 'meta', spend_cents: 5 }),
   ], US)
   assert.deepEqual(out.map((r) => r.code), ['US-CA', 'US-DC'])
+})
+
+test('the District of Columbia and Washington state stay apart', () => {
+  const out = resolveAdRegions('US', [
+    row({ region_code: 'washington', region_name: 'Washington', spend_cents: 9 }),
+    row({ region_code: 'district-columbia', region_name: 'District of Columbia', spend_cents: 4 }),
+  ], US)
+  assert.deepEqual(out.map((r) => [r.code, r.name, r.shapes]), [['US-WA', 'Washington', ['US-WA']], ['US-DC', 'District of Columbia', ['US-DC']]])
 })
 
 test('UK nations shade every authority inside them', () => {
