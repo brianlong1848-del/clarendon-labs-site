@@ -11,8 +11,8 @@ import { tiktokLifetimeByCampaign, tiktokTimeZone } from '@/lib/money/adSpend'
 import { studioDb } from '@/lib/money/studioDb'
 import type { CampaignRow, DateWindow } from './campaigns'
 import { lifetimeOf, needsPlatform, windowIsWholeLife, type PlatformTotal, type StoredDay } from './lifetime'
-import { metaConfigured, metaLifetimeByCampaign, metaTimeZone } from './meta'
-import { commonWeek, LAST_ZONE, type Week } from './weekly'
+import { adAccountId, metaCampaignInfo, metaConfigured, metaLifetimeByCampaign, metaTimeZone } from './meta'
+import { commonWeek, LAST_ZONE, quietCampaigns, quietSince, type SpendDay, type Week } from './weekly'
 
 type Row = StoredDay & { platform: string; campaign_id: string }
 /** One page of ad_spend rows for these campaigns, from `offset`. Throws when the read fails. */
@@ -97,4 +97,22 @@ export async function reportWeek(appId: string, now = new Date()): Promise<Week>
     ...(adv && tiktokToken() ? [zone(adv, () => tiktokTimeZone(adv))] : []),
     ...(metaConfigured() ? [zone('meta', metaTimeZone)] : []),
   ]))
+}
+
+/** Weekly report only: rows for Meta campaigns that went quiet before their wrap-up (see quietCampaigns).
+ *  Call it only when Meta answered for the week. Throws when ad_spend can't be read. */
+export async function quietMetaRows(appId: string, week: Week, rows: CampaignRow[], wrapped: Map<string, string>): Promise<CampaignRow[]> {
+  const db = studioDb()
+  if (!db) throw new Error('Studio DB env missing')
+  const r = await db.select<SpendDay[]>('ad_spend', `select=campaign_id,campaign_name,day,spend_cents&owner_id=eq.${db.owner}&platform=eq.meta&app_slug=eq.${encodeURIComponent(appId)}&spend_cents=gt.0&day=gte.${quietSince(week)}&order=day.desc&limit=${PAGE}`)
+  if (!r.ok) throw new Error(r.error)
+  const quiet = quietCampaigns(r.data ?? [], week, new Set(rows.map((x) => `${x.platform}:${x.campaign_id}`)), wrapped)
+  if (!quiet.length) return []
+  const info = await metaCampaignInfo().catch(() => null)
+  return quiet.map((q) => {
+    const i = info?.get(q.campaign_id)
+    return { platform: 'meta', app_id: appId, campaign_id: q.campaign_id, name: i?.name ?? q.name, objective: i?.objective, status: i?.status, status_detail: i?.effective_status,
+      budget_daily_cents: i?.daily_budget_cents, created: i?.created_time, started: i?.start_time, spend_cents: 0, impressions: 0, clicks: 0, daily: [], ads: [],
+      url: `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${adAccountId()}&selected_campaign_ids=${q.campaign_id}` }
+  })
 }

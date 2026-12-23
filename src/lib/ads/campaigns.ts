@@ -101,7 +101,7 @@ export const INSTALLS_NOTE = 'Installs and cost per install per ad appear once A
  *  rebuild says where the time went (consoleSummary build_ms). Timing only. */
 export type CampaignTimings = Record<string, number>
 
-export async function campaignsFor(appId: string | 'all', range: Range | DateWindow, fresh = false): Promise<{ campaigns: CampaignRow[]; errors: string[]; timings: CampaignTimings }> {
+export async function campaignsFor(appId: string | 'all', range: Range | DateWindow, fresh = false): Promise<{ campaigns: CampaignRow[]; errors: string[]; timings: CampaignTimings; metaOk: boolean }> {
   const t0 = Date.now(), timings: CampaignTimings = {}
   const mark = (k: string) => { timings[k] = Date.now() - t0 }
   const slowest = (k: string, startedAt: number) => { timings[k] = Math.max(timings[k] ?? 0, Date.now() - startedAt) }
@@ -235,5 +235,6 @@ export async function campaignsFor(appId: string | 'all', range: Range | DateWin
   mark('media_done')
   timings.meta_campaigns = meta.length
   timings.tiktok_campaigns = tiktok.flat().length
-  return { campaigns, errors, timings }
+  // metaOk: Meta answered, so a campaign missing from its rows was quiet, not unread.
+  return { campaigns, errors, timings, metaOk: !('error' in days) }
 }

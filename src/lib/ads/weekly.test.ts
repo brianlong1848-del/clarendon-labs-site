@@ -2,7 +2,7 @@
 // finished campaign gets exactly one wrap-up, and a week with no ads says so.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addDays, commonWeek, dayRange, lastFullWeek, LAST_ZONE, narrativeRange, wrappedUp, type Week } from './weekly.ts'
+import { addDays, commonWeek, dayRange, lastFullWeek, LAST_ZONE, narrativeRange, quietCampaigns, wrappedUp, type SpendDay, type Week } from './weekly.ts'
 import { planWeek, renderWeek, weekHeading } from './weeklyReport.ts'
 import { scheduleEnded } from './ended.ts'
 import type { CampaignRow } from './campaigns.ts'
@@ -119,4 +119,47 @@ test('a platform that could not be read, or an unknown whole run, is not reporte
   assert.match(text, /not every ad platform could be read/)
   const unknown = planWeek([{ ...rowFor(week, 'running'), lifetime: undefined }], week, new Map(), new Map(), now)
   assert.deepEqual([unknown.stuck.length, unknown.wrapUps.length, unknown.analysis.actions.filter((a) => a.kind === 'delete_campaign').length], [0, 0, 0])
+})
+
+// ── Meta: a quiet campaign isn't in the week's rows, only in ad_spend ──
+const metaDays = (days: string[]): SpendDay[] => days.map((day) => ({ campaign_id: '77', campaign_name: 'YulePick · Meta', day, spend_cents: 1000 }))
+function metaReports(days: string[], statusAt: (i: number) => string, from = '2026-12-28') {
+  let file = ''
+  return mondays(from, 4).map((now, i) => {
+    const week = lastFullWeek(now, 'America/Chicago')
+    const stored = metaDays(days.filter((d) => d <= now.toISOString().slice(0, 10)))
+    const life: Lifetime = { spend_cents: stored.length * 1000, impressions: stored.length * 500, clicks: 9, first_day: stored[0]?.day, last_day: stored.at(-1)?.day, source: 'ad_spend' }
+    const row = (daily: SpendDay[]): CampaignRow => ({ platform: 'meta', app_id: 'yulepick', campaign_id: '77', name: 'YulePick · Meta', objective: 'OUTCOME_APP_PROMOTION', status: statusAt(i), created: '2026-12-01T12:00:00-0600',
+      spend_cents: daily.length * 1000, impressions: daily.length * 500, daily, ads: [], lifetime: life })
+    const inWeek = stored.filter((d) => d.day >= week.start && d.day <= week.end)
+    const rows = inWeek.length ? [row(inWeek)] : []
+    const wrapped = wrappedUp(file)
+    rows.push(...quietCampaigns(stored, week, new Set(rows.map((r) => `meta:${r.campaign_id}`)), wrapped).map(() => row([])))
+    const text = renderWeek(planWeek(rows, week, wrapped, new Map(), now.getTime()), null)
+    file += `\n${text}\n`
+    return /\*\*Finished\*\*/.test(text)
+  })
+}
+
+test('a Meta campaign that stopped spending gets exactly one wrap-up, switched off or not', () => {
+  const days = ['2026-12-23', '2026-12-24', '2026-12-25']
+  assert.deepEqual(metaReports(days, () => 'running'), [false, true, false, false])
+  assert.deepEqual(metaReports(days, (i) => (i ? 'paused' : 'running')), [false, true, false, false])
+  assert.deepEqual(metaReports(days, () => 'ended'), [true, false, false, false])
+  // Spent early Monday, then paused before the report.
+  assert.deepEqual(metaReports([...days, '2026-12-28'], () => 'paused'), [false, true, false, false])
+})
+
+test('a Meta campaign that stopped before the first new report gets no late wrap-up', () => {
+  assert.deepEqual(metaReports(['2026-12-15', '2026-12-20'], () => 'running'), [false, false, false, false])
+  assert.deepEqual(metaReports(['2026-11-24', '2026-11-28'], () => 'paused'), [false, false, false, false])
+})
+
+test('stored spend not read on Monday: the wrap-up waits a week, so it is written once', () => {
+  const [w1, w2] = [{ start: '2026-11-23', end: '2026-11-29' }, { start: '2026-11-30', end: '2026-12-06' }]
+  // The platform's total is known, its last day isn't. It had spent that Monday too.
+  const first = renderWeek(planWeek([rowFor(w1, 'paused', { spend_cents: 18000, impressions: 35000, clicks: 300, source: 'platform' })], w1, new Map(), new Map(), Date.parse('2026-11-30T13:00:00Z')), null)
+  assert.doesNotMatch(first, /\*\*Finished\*\*|<!-- wrap-up/)
+  const second = renderWeek(planWeek([rowFor(w2, 'paused', { ...LIFE, last_day: '2026-11-30' })], w2, wrappedUp(first), new Map(), Date.parse('2026-12-07T13:00:00Z')), null)
+  assert.match(second, /\*\*Finished\*\*/)
 })

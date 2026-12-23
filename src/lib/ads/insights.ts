@@ -182,7 +182,8 @@ export function stalledHours(r: Pick<CampaignRow, 'status' | 'ads' | 'created' |
  */
 export function isFinished(r: Pick<CampaignRow, 'status' | 'ads' | 'lifetime' | 'spend_cents' | 'impressions'>, weekEnd?: string): boolean {
   if (!r.lifetime?.spend_cents) return false
-  if (weekEnd && (r.lifetime.last_day ?? '') > weekEnd) return false
+  // Last spend day unknown (stored spend not read): it may have spent since Sunday, so the wrap-up waits a week.
+  if (weekEnd && (!r.lifetime.last_day || r.lifetime.last_day > weekEnd)) return false
   const s = liveStatus(r)
   if (s === 'ended' || s === 'rejected' || (s === 'paused' && !!weekEnd)) return true
   return s !== 'scheduled' && s !== 'in_review' && !r.spend_cents && !r.impressions

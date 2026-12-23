@@ -4,7 +4,7 @@ import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { rest } from '@/lib/publish/store'
 import { campaignsFor } from '@/lib/ads/campaigns'
 import type { MoneyFacts } from '@/lib/ads/insights'
-import { attachLifetime, reportWeek, spendForService } from '@/lib/ads/lifetimeRead'
+import { attachLifetime, quietMetaRows, reportWeek, spendForService } from '@/lib/ads/lifetimeRead'
 import { cachedNarrative, chicagoDay, narrativeConfigured } from '@/lib/ads/narrative'
 import { wrappedUp } from '@/lib/ads/weekly'
 import { planWeek, renderWeek, weekHeading } from '@/lib/ads/weeklyReport'
@@ -51,13 +51,16 @@ export async function GET(req: Request) {
       const before = await readText(file.id)
       if (before.includes(weekHeading(week))) { results[app.id] = `already written for ${week.start} to ${week.end}`; continue }
 
-      const { campaigns, errors } = await campaignsFor(app.id, week)
+      const wrapped = wrappedUp(before)
+      const { campaigns, errors, metaOk } = await campaignsFor(app.id, week)
+      // Meta leaves out a campaign with no delivery this week; one still owed its wrap-up comes back from ad_spend.
+      if (metaOk) campaigns.push(...await quietMetaRows(app.id, week, campaigns, wrapped).catch((e) => { errors.push(`Stored spend not read, so a finished Meta campaign may be missing: ${(e as Error).message}`); return [] }))
       await attachLifetime(campaigns, week, spendForService)
       // Installs and ROAS over the same dates as the campaigns' own figures.
       const money = await adsReportForService(7, week).catch(() => null)
       const facts = new Map<string, MoneyFacts>()
       for (const c of money?.campaigns ?? []) facts.set(`${c.platform}:${c.campaign_id}`, { installs: c.installs || undefined, cpi_cents: c.cpi_cents ?? undefined, est_roas: c.est_roas ?? undefined })
-      const plan = planWeek(campaigns, week, wrappedUp(before), facts)
+      const plan = planWeek(campaigns, week, wrapped, facts)
 
       const narrative = plan.story && narrativeConfigured()
         ? await cachedNarrative({ app: app.id, range: 'week', window: week, rows: [...plan.ran, ...plan.wrapUps, ...plan.stuck], analysis: plan.analysis, promotions }).catch(() => null) : null

@@ -85,3 +85,23 @@ export function weeklyPart(r: WeeklyRow, week: Week, wrapped: Map<string, string
   if ((wrapped.get(r.key) ?? '') >= last) return 'left_out'
   return last >= addDays(week.start, -7) ? 'wrap_up' : 'left_out'
 }
+
+// ── Meta campaigns that went quiet ──────────────────────────────────────────
+//
+// TikTok lists idle campaigns; Meta's report leaves out one with no delivery in
+// the week. A Meta campaign still switched on at its last report would then
+// never come back for its wrap-up, so the report asks ad_spend for it.
+
+/** The first week this report covers. A Meta campaign that stopped before it is history: no late wrap-up. */
+export const FIRST_REPORT_WEEK = '2026-12-21'
+export type SpendDay = { campaign_id: string; campaign_name: string | null; day: string; spend_cents: number }
+/** The earliest last spend day that can still be due a wrap-up in this week's report. */
+export const quietSince = (week: Week) => { const d = addDays(week.start, -7); return d > FIRST_REPORT_WEEK ? d : FIRST_REPORT_WEEK }
+/** Meta campaigns with recent spend that this week's rows don't have and that had no wrap-up for that spend. */
+export function quietCampaigns(stored: SpendDay[], week: Week, present: Set<string>, wrapped: Map<string, string>): { campaign_id: string; name: string }[] {
+  const last = new Map<string, SpendDay>()
+  for (const d of stored) if (Number(d.spend_cents) > 0 && (last.get(d.campaign_id)?.day ?? '') < d.day) last.set(d.campaign_id, d)
+  return Array.from(last.values())
+    .filter((d) => d.day >= quietSince(week) && !present.has(`meta:${d.campaign_id}`) && (wrapped.get(`meta:${d.campaign_id}`) ?? '') < d.day)
+    .map((d) => ({ campaign_id: d.campaign_id, name: d.campaign_name ?? d.campaign_id }))
+}
