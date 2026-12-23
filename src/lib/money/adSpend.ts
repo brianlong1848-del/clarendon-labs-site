@@ -6,9 +6,9 @@
 // Meta (src/lib/ads/meta.ts) and Apple Ads (src/lib/money/appleAds.ts, platform
 // 'apple', 2026-12-05) write the same row shape.
 //
-// Installs: TikTok reports SKAdNetwork installs separately from its own
-// attributed installs; we take the attributed figure and fall back to SKAN
-// when it's zero, so the two are never added together. Same for purchase value.
+// Installs: one count per app (tiktokInstalls.ts): TikTok's own, or SKAdNetwork's
+// for Borea, never a mix. Purchase value still falls back to SKAN's when
+// TikTok's own is zero.
 //
 // Deleted campaigns: TikTok's report leaves them out unless asked, so every
 // report here filters campaign_status STATUS_ALL. Without it a campaign deleted
@@ -31,6 +31,7 @@ export type CampaignDay = {
 }
 
 import { tiktokCall, tiktokToken } from '@/lib/analytics/tiktok'
+import { tiktokInstalls } from './tiktokInstalls'
 
 const METRICS = ['campaign_name', 'spend', 'impressions', 'clicks', 'conversion', 'app_install', 'skan_app_install', 'total_purchase_value', 'skan_total_purchase_value', 'currency']
 
@@ -53,7 +54,7 @@ function windows(start: string, end: string): [string, string][] {
   return out
 }
 
-export async function tiktokCampaignDays(advertiserId: string, start: string, end: string): Promise<CampaignDay[] | { error: string }> {
+export async function tiktokCampaignDays(app: string, advertiserId: string, start: string, end: string): Promise<CampaignDay[] | { error: string }> {
   if (!tiktokToken()) return { error: 'TIKTOK_ACCESS_TOKEN is not set' }
   const rows: CampaignDay[] = []
   for (const [from, to] of windows(start, end)) {
@@ -75,7 +76,7 @@ export async function tiktokCampaignDays(advertiserId: string, start: string, en
         const m = r.metrics ?? {}
         const spend = n(m.spend), impressions = n(m.impressions)
         if (spend === 0 && impressions === 0) continue
-        const installs = n(m.app_install) || n(m.skan_app_install)
+        const installs = tiktokInstalls(app, m)
         const value = n(m.total_purchase_value) || n(m.skan_total_purchase_value)
         rows.push({
           platform: 'tiktok', advertiser_id: advertiserId,

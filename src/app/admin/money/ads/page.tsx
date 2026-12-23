@@ -574,7 +574,7 @@ export default function Ads() {
                     </tbody>
                   </table>
                   <p style={{ color: C.soft, fontSize: 12, margin: '12px 8px 0', lineHeight: 1.5 }}>
-                    Installs are the platform’s own count (SDK or Apple’s SKAN); “why?” says what’s missing. Est. ROAS credits the app’s App Store proceeds to each campaign by its share of that app’s ad installs, so it’s an estimate; blended ROAS per app is exact.
+                    Installs are the platform’s own count (for TikTok, without Apple’s separate SKAN count, except Borea, which has only that one); “why?” says what’s missing. Est. ROAS credits the app’s App Store proceeds to each campaign by its share of that app’s ad installs, so it’s an estimate; blended ROAS per app is exact.
                     {d.last_sync ? ` Last synced ${new Date(d.last_sync).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${busy ? ' (syncing…)' : ''}; refreshes every 10 minutes while open.` : ''}
                   </p>
                 </section>

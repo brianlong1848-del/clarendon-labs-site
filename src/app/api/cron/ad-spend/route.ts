@@ -38,7 +38,7 @@ const TIKTOK_APPS = ['rolligan', 'gagorder', 'yulepick', 'borea', 'jinglewire']
 type Outcome = { rows?: number; error?: string; skipped?: string }
 
 async function syncTikTok(db: StudioDb, app: { id: string; advertiserId: string }, start: string, end: string): Promise<Outcome> {
-  const pulled = await tiktokCampaignDays(app.advertiserId, start, end)
+  const pulled = await tiktokCampaignDays(app.id, app.advertiserId, start, end)
   if ('error' in pulled) return { error: pulled.error }
   const rows = NO_ATTRIBUTION.has(app.id)
     ? pulled.map((r) => ({ ...r, installs: 0, conversions: 0, purchase_value_cents: 0 }))

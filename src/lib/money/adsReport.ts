@@ -8,6 +8,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { studioDb } from './studioDb'
+import { SKAN_ONLY_APPS } from './tiktokInstalls'
 import { buildAdExtras, type AdExtraRow, type AdExtras } from './adExtras'
 import { appName, campaignLabel, goalWord } from '@/lib/ads/labels'
 import { PAUSED_SINCE, activeExceptions, bannerHeadline, currentStrategy, type AdException, type AppStrategy, type BannerMode, type GateStep } from '@/lib/ads/strategy'
@@ -35,7 +36,7 @@ export type AdsCampaign = {
   label?: string
   /** "Gag Order", never "gagorder". */
   app_name?: string
-  /** Why installs are 0 / blank for this campaign (no SDK event, SKAN delay, wrong objective…). Absent when it has installs. */
+  /** Why installs are 0 / blank for this campaign (no SDK event, reporting delay, wrong objective…). Absent when it has installs. */
   installs_why?: string
 }
 export type AdsReport = {
@@ -169,7 +170,9 @@ export function installsWhy(c: { platform: string; app_slug: string | null; name
   const ageDays = (now - Date.parse(`${c.last_day}T00:00:00Z`)) / 86400000
   // Apple Ads counts App Store installs itself (no SDK, no SKAN threshold).
   if (c.platform === 'apple') return ageDays <= 1 ? 'Apple Ads reports installs within a day; check again tomorrow.' : 'None reported: Apple Ads saw no install from this campaign.'
-  if (c.platform === 'tiktok' && ageDays <= 3) return 'SKAN delay: Apple reports iOS installs to TikTok 1–3 days late, and only above its privacy threshold.'
+  // TikTok installs are one count per app: its own, or SKAN for SKAN_ONLY_APPS (tiktokInstalls.ts).
+  if (c.platform === 'tiktok' && SKAN_ONLY_APPS.has(c.app_slug ?? '')) return `None in Apple’s SKAN reports, the only TikTok install count for ${appName(c.app_slug)} (no TikTok SDK in the app). They can arrive 1–3 days late, and only above Apple’s privacy threshold.`
+  if (c.platform === 'tiktok') return 'None in TikTok’s own count. Installs that only Apple’s SKAN reports show are not included.'
   if (!SDK_APPS.has(c.app_slug ?? '')) return `No SDK install event: ${appName(c.app_slug)} doesn’t send ${PLATFORM(c.platform)} an install event, so only Apple’s SKAN reports could show installs, and they reported none.`
   return `None reported: ${PLATFORM(c.platform)} saw no install from this campaign, SKAN included.`
 }
