@@ -55,7 +55,7 @@ export async function GET(req: Request) {
   if (wantNarrative && campaigns.length) {
     if (!narrativeConfigured()) narrativeError = 'ANTHROPIC_API_KEY isn’t set, so there’s no write-up — the verdicts above are the rules engine’s.'
     else if (cachedOnly) narrative = await latestNarrative(app, range).catch(() => null)
-    else narrative = await cachedNarrative({ app, range, rows: campaigns, analysis, promotions }, fresh).catch((e) => { narrativeError = (e as Error).message; return null })
+    else narrative = await cachedNarrative({ app, range, window: rangeDates(range), rows: campaigns, analysis, promotions }, fresh).catch((e) => { narrativeError = (e as Error).message; return null })
   }
   const byId = new Map((narrative?.campaigns ?? []).map((c) => [c.campaign_id, c]))
   // Claude's plain-words "do this, because" per ranked action, matched by title

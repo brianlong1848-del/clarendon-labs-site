@@ -16,11 +16,12 @@ import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { captionBrief } from '@/lib/publish/marketing'
 import { rest } from '@/lib/publish/store'
 import { tiktokCached } from '@/lib/analytics/tiktok'
-import type { CampaignRow, Range } from './campaigns'
+import type { CampaignRow, DateWindow, Range } from './campaigns'
 import type { Action, Analysis, Insight } from './insights'
 import { STAGE_LABEL, VERDICT_LABEL } from './insights'
 import { KID_APPS, type Promotion } from './meta'
 import { campaignLabel, isAutoName } from './labels'
+import { dayRange, narrativeRange } from './weekly'
 
 const MODEL = () => process.env.ANTHROPIC_INSIGHTS_MODEL || 'claude-opus-5-5'
 export const narrativeConfigured = () => !!process.env.ANTHROPIC_API_KEY
@@ -55,16 +56,20 @@ const PLAYBOOK = `Clarendon Labs ad playbook (vault FEAT-CLA-020 / 021 / 022):
 
 const SYSTEM = `You are Brian's ad analyst at Clarendon Labs, a one-person iOS + Android studio in Chicago with five apps. Talk to him the way a sharp friend who runs ads for a living would over coffee: second person, plain words, short sentences, one idea per sentence. He reads this on a phone between other things.
 
-You receive, for each campaign, the figures and the deterministic rules engine's verdict (Too early / Not delivering / Winning / OK / Needs work), reason and weakest stage, plus the ranked actions it produced. You do NOT re-judge; you explain and say what to do. "Not delivering" means the platform says it's running but it has had almost no impressions for a day or more: the fix is the audience, bid or budget floor, never the creative.
+You receive, for each campaign, the figures and the deterministic rules engine's verdict (Too early / Not delivering / Winning / OK / Needs work / Finished), reason and weakest stage, plus the ranked actions it produced. You do NOT re-judge; you explain and say what to do. "Not delivering" means the platform says it's running but it has had almost no impressions for a day or more: the fix is the audience, bid or budget floor, never the creative. "Finished" means the campaign is over and did run: its verdict, reason and grades are about the whole run, so talk about the whole run, in the past tense.
+
+The figures on each campaign's first lines cover only the window named at the top. The "whole run" line covers its entire life. A quiet window is not a campaign that failed to run.
 
 Hard rules (break none):
 - Use only the numbers you were given, quoted as given (round sensibly). Never invent a figure, a benchmark, a trend or a count. Never claim installs, downloads or revenue unless the data has them — say "installs aren't visible for this one yet" instead.
+- Say a campaign never ran, never delivered or never got off the ground ONLY if its whole run line says 0 impressions. If the whole run is unknown, say you can't see its history. If it is above 0, the campaign ran, however empty the window is.
+- Name dates from the data ("Dec 14–20"), and call a finished campaign's figures the whole run, never "this week" or "7 days".
 - Never suggest targeting by sexual orientation or gender identity (not allowed on any platform). For queer audiences suggest cities, culture interests and the right creative cut.
 - For a kid-directed app (Jinglewire): parents only, 25+, never anything that targets or appeals to children.
 - Don't call a paid app free. Android is live on Google Play for Rolligan, Gag Order and YulePick (Nov 2026).
 - REVENUE STRATEGY (Brian, 2026-11-12, overrides everything below): ALL install ads (Meta, TikTok) are paused on purpose. One approved exception (Brian, 2026-11-29): Apple search ads keep running — YulePick $15/day to Dec 24, Gag Order $5/day, Rolligan $5/day. They are not in the campaigns below; never tell him to pause them and never count them as a problem. Rolligan and Gag Order install ads stay off. YulePick install ads stay off until its gate passes: guest start live in the stores, at least 1 in 5 new installs creating or joining an exchange over 7 days, and Brian approving a budget. So never tell him to restart, switch on, relaunch, widen, add a country or raise the budget of any campaign, and never call a paused campaign a problem. For a paused or not-delivering campaign the advice is "leave it off" plus the one thing learned from it. The useful output now is: which creative earned attention (to reuse in organic posts and at relaunch), what was wasted, and what to check at the gate.
 - Judge by what the money bought, not by taps. Views, clicks, CTR and follows are diagnostics; installs are a step; the goal is the app's scoreboard (YulePick: exchanges with 3+ members and Host Pass sales; Gag Order: games reaching round 3; Rolligan: games finished). If the data doesn't show the scoreboard number, say it isn't measured — never praise a campaign on click cost alone.
-- A campaign with zero impressions for more than 7 days is dead weight: say to delete or leave it paused, not to fix its audience "by tomorrow".
+- A campaign whose whole run is 0 impressions after more than 7 days is dead weight: say to delete or leave it paused, not to fix its audience "by tomorrow".
 - A campaign with status ended is over: its ad sets ran out their schedule and it has spent nothing for 3+ days. Never tell him to pause, stop or switch it off — nothing is spending. Say what it taught, in the past tense.
 - Brian's standing rule: paid campaigns should be App Install campaigns, not Traffic or views. When a Traffic/views campaign is winning, say so, but add that the next version should be an install campaign.
 
@@ -83,9 +88,20 @@ What to write:
 Answer by calling the ad_insights tool.`
 
 type Input = {
-  app: string | 'all'; range: Range
+  app: string | 'all'
+  /** 'week' = the Monday report's fixed Monday–Sunday. */
+  range: Range | 'week'
+  /** The dates the rows' figures cover, both included. */
+  window: DateWindow
   rows: CampaignRow[]; analysis: Analysis
   promotions: Pick<Promotion, 'campaign_id' | 'network' | 'goal' | 'audience' | 'daily_budget_cents' | 'start_at' | 'end_at'>[]
+}
+
+function wholeRun(r: CampaignRow) {
+  const l = r.lifetime
+  if (!l) return 'unknown (this does not mean zero)'
+  if (l.impressions === 0 && !l.spend_cents) return '0 impressions, $0.00 spent: it has never delivered'
+  return [l.first_day && l.last_day ? `spent ${dayRange(l.first_day, l.last_day)} (${l.first_day} to ${l.last_day})` : '', `$${(l.spend_cents / 100).toFixed(2)}`, `impressions ${l.impressions ?? 'unknown'}`, `clicks ${l.clicks ?? 'unknown'}`, `installs ${l.installs || 'not visible'}`].filter(Boolean).join(' | ')
 }
 
 function campaignBlock(r: CampaignRow, i: Insight, p?: Input['promotions'][number]) {
@@ -97,6 +113,7 @@ function campaignBlock(r: CampaignRow, i: Insight, p?: Input['promotions'][numbe
     `campaign_id: ${r.campaign_id} | ${app} | ${r.platform} | "${campaignLabel({ name: r.name, app_id: r.app_id, objective: r.objective, first_day: r.daily[0]?.day })}"${isAutoName(r.name) ? ` (platform name "${r.name}")` : ''} | objective ${r.objective ?? 'n/a'} (${i.objective_kind}) | status ${r.status ?? 'unknown'}${r.budget_daily_cents ? ` | budget ${usd(r.budget_daily_cents)}/day` : ''}${r.promotion_id ? ' | Studio boost' : ''}`,
     `  spend ${usd(m.spend_cents)} | impressions ${m.impressions ?? 'n/a'} | reach ${r.reach ?? 'n/a'} | frequency ${f(m.frequency, 1)} | 2s views ${r.views2s ?? 'n/a'} | 15s views ${r.views15s ?? 'n/a'} | watched to end ${r.views100 ?? 'n/a'} | clicks ${r.clicks ?? 'n/a'} | follows ${r.follows ?? 'n/a'} | profile visits ${r.profile_visits ?? 'n/a'} | likes ${r.likes ?? 'n/a'} | shares ${r.shares ?? 'n/a'}`,
     `  hook rate ${f(m.hook_rate)} | hold rate ${f(m.hold_rate)} | CTR ${f(m.ctr)}% | CPC ${usd(m.cpc_cents)} | CPM ${usd(m.cpm_cents)} | cost per 15s view ${usd(m.cost_per_view15_cents)} | follows per $ ${f(m.follows_per_dollar)} | installs ${m.installs ?? 'not visible'} | CPI ${usd(m.cpi_cents)} | est. ROAS ${f(m.est_roas)}`,
+    `  whole run: ${wholeRun(r)}`,
     m.trend ? `  trend (last 3 days vs 3 before): CTR change ${f(m.trend.ctr_change)} | frequency change ${f(m.trend.frequency_change)} | fatigue ${m.trend.fatigue}` : '',
     `  verdict: ${VERDICT_LABEL[i.verdict]} | weakest stage: ${i.weakest ? STAGE_LABEL[i.weakest] : 'n/a'} | grades: ${Object.entries(i.grades).map(([k, v]) => `${k}=${v}`).join(', ')}`,
     `  reason: ${i.reason}`,
@@ -114,7 +131,7 @@ export async function writeNarrative(input: Input): Promise<Narrative> {
   const briefs = await Promise.all(appIds.map(async (id) => ({ id, brief: await captionBrief(id).catch(() => ({ text: '', source: 'built-in' as const })) })))
   const promoBy = new Map(input.promotions.map((p) => [`${p.network}:${p.campaign_id}`, p]))
   const text = [
-    `Week of ${chicagoDay()} · window ${input.range} · scope ${input.app === 'all' ? 'every app' : PUBLISH_APPS.find((a) => a.id === input.app)?.name ?? input.app}.`,
+    `Written ${chicagoDay()} · figures cover ${dayRange(input.window.start, input.window.end)} (${input.window.start} to ${input.window.end}, ${input.range === 'week' ? 'the last full Monday to Sunday' : `the last ${input.range.replace('d', ' days')}`}) · scope ${input.app === 'all' ? 'every app' : PUBLISH_APPS.find((a) => a.id === input.app)?.name ?? input.app}.`,
     `<playbook>\n${PLAYBOOK}\n</playbook>`,
     ...briefs.map((b) => `<brief app="${b.id}"${KID_APPS.has(b.id) ? ' kid_directed="true"' : ''}>\n${b.brief.text || '(no brief on file)'}\n</brief>`),
     `<campaigns>\n${input.rows.map((r) => campaignBlock(r, input.analysis.campaigns[`${r.platform}:${r.campaign_id}`], promoBy.get(`${r.platform}:${r.campaign_id}`))).join('\n\n')}\n</campaigns>`,
@@ -174,16 +191,17 @@ type Row = { day: string; app: string; range: string; narrative: Narrative; mode
 
 export async function cachedNarrative(input: Input, fresh = false): Promise<Narrative | null> {
   const day = chicagoDay()
-  const key = `narrative:${day}:${input.app}:${input.range}`
+  const range = narrativeRange(input.range, input.window)
+  const key = `narrative:${day}:${input.app}:${range}`
   if (!fresh) {
-    const hit = (await rest<Row[]>(`studio_ad_insights?day=eq.${day}&app=eq.${encodeURIComponent(input.app)}&range=eq.${input.range}&select=day,app,range,narrative,model,created_at&limit=1`).catch(() => []))[0]
+    const hit = (await rest<Row[]>(`studio_ad_insights?day=eq.${day}&app=eq.${encodeURIComponent(input.app)}&range=eq.${encodeURIComponent(range)}&select=day,app,range,narrative,model,created_at&limit=1`).catch(() => []))[0]
     if (hit?.narrative?.summary) return hit.narrative
   }
   // One Claude call per day/app/range even when the card and the Campaigns rows ask at once.
   const n = await tiktokCached(key, fresh, () => writeNarrative(input), 24 * 60 * 60_000)
   await rest('studio_ad_insights?on_conflict=day,app,range', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ day, app: input.app, range: input.range, narrative: n, model: n.model }),
+    body: JSON.stringify({ day, app: input.app, range, narrative: n, model: n.model }),
   }).catch(() => { /* the answer still goes back; only the cache missed */ })
   return n
 }
