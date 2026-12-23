@@ -26,11 +26,13 @@ export async function GET(req: Request) {
     const { data: actions } = await sb.from('advisor_actions').select('*').eq('run_id', runId).order('urgency')
     return NextResponse.json({ run: data, actions: actions ?? [] })
   }
-  const [runs, actions] = await Promise.all([
-    sb.from('advisor_runs').select('id,kind,question,output_md,output,model,input_tokens,output_tokens,created_at,requested_by').order('created_at', { ascending: false }).limit(30),
-    sb.from('advisor_actions').select('*, run:advisor_runs(created_at,kind)').order('status').limit(200),
-  ])
+  const runs = await sb.from('advisor_runs').select('id,kind,question,output_md,output,model,input_tokens,output_tokens,created_at,requested_by').order('created_at', { ascending: false }).limit(30)
   if (runs.error) return bad(runs.error.message, 500)
+  // Every open action plus those of the runs listed. A plain limit would fill up with old briefs' replaced actions.
+  const ids = (runs.data ?? []).map((r) => r.id)
+  const all = sb.from('advisor_actions').select('*, run:advisor_runs(created_at,kind)')
+  const actions = await (ids.length ? all.or(`status.eq.open,run_id.in.(${ids.join(',')})`) : all.eq('status', 'open')).order('status').limit(500)
+  if (actions.error) return bad(actions.error.message, 500)
   return NextResponse.json({ runs: runs.data ?? [], actions: actions.data ?? [], configured: advisorConfigured(), model: ADVISOR_MODEL() })
 }
 

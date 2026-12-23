@@ -65,6 +65,17 @@ export async function fmpCallsToday(db: StudioDb): Promise<CallsToday> {
   return v && v.day === day ? v : { day, count: 0 }
 }
 
+/** Count one call. Calls run in parallel, so the read-then-write is queued; otherwise six at once count as one. */
+let counting: Promise<unknown> = Promise.resolve()
+function countCall(db: StudioDb, last_error: string | null) {
+  const next = counting.then(async () => {
+    const c = await fmpCallsToday(db)
+    await setSetting(db, 'fmp_calls_today', { ...c, count: c.count + 1, last_error, last_call_at: new Date().toISOString() })
+  })
+  counting = next.catch(() => undefined)
+  return next
+}
+
 type FmpResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string; quota?: boolean; premium?: boolean }
 
 /** One FMP call, counted. 402 = not on this plan; 429 = out of calls. */
@@ -79,12 +90,11 @@ export async function fmp<T = unknown>(db: StudioDb, path: string, params: Recor
     res = await fetch(`${BASE}/${path}?${qs}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) })
   } catch (e) {
     const error = `FMP ${path}: ${e instanceof Error ? e.message : 'network error'}`
-    await setSetting(db, 'fmp_calls_today', { ...calls, count: calls.count + 1, last_error: error, last_call_at: new Date().toISOString() })
+    await countCall(db, error)
     return { ok: false, status: 0, error }
   }
   const text = await res.text()
-  const next: CallsToday = { ...calls, count: calls.count + 1, last_call_at: new Date().toISOString(), last_error: res.ok ? null : `HTTP ${res.status} on ${path}` }
-  await setSetting(db, 'fmp_calls_today', next)
+  await countCall(db, res.ok ? null : `HTTP ${res.status} on ${path}`)
   if (!res.ok) {
     const msg = text.replace(/apikey=[^&"\s]+/g, 'apikey=…').slice(0, 200)
     return { ok: false, status: res.status, error: `FMP ${path}: HTTP ${res.status} ${msg}`.trim(), quota: res.status === 429, premium: res.status === 402 || res.status === 403 }

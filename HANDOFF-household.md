@@ -15,6 +15,10 @@ Read, in full, before coding:
 - Market data: Financial Modeling Prep, account created 2026-11-07 (brian@clarendon.dev, free tier, 250 calls/day). The key is in `~/code/clarendon-labs/secrets/fmp.env` (`FMP_API_KEY=…`). Push it to Vercel with `vercel env add FMP_API_KEY production preview development --scope clarendonlabs --project clarendon-labs-site` (value via stdin from the file). Never print it.
 - Vercel env `ADMIN_EMAILS=brian@clarendon.dev,andrewjmachado@gmail.com` — the Vercel connector refused the write (403), so set it yourself with `vercel env add ADMIN_EMAILS production preview development --scope clarendonlabs --project clarendon-labs-site`. Keep the `ADMIN_EMAIL` fallback in code.
 
+## Update 2026-12-23
+- The advisor now writes a brief every weekday by default (`src/lib/household/schedule.ts`). Apply `20261223_household_daily_brief.sql` before deploying it.
+- Plaid has NOT enabled Investments: `/link/token/create` with that product answers INVALID_PRODUCT. Betterment is linked with Transactions only, so its positions are hidden. Once Plaid enables it, connect Betterment again as "Brokerage / retirement / HSA".
+
 ## Still to do (in order)
 1. **Section A — second user.** `ADMIN_EMAILS` in guard.ts (+ console.ts comment), `studio_members` table, `is_studio_member()`, rewrite every RLS policy, `force_studio_owner` triggers, `/auth/set-password` page, `/admin/security` members list. Migration file: `supabase/studio-migrations/20261107_household_members.sql`. Apply it with the Supabase MCP / dashboard SQL editor on project **clarendon-studio** (not an app project).
 2. **Section B — schema** `20261107_household.sql`, plus `scope = 'studio'` filters on the business views/exports listed in the spec.

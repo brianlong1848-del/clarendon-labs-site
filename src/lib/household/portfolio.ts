@@ -7,6 +7,7 @@
 // through the service-role client (the routes have already checked the member).
 
 import type { StudioDb } from '@/lib/money/studioDb'
+import { PAIR_DAYS, summarizeCashflow, type CashRow } from './cashflow'
 import { chicagoDay, fmpStatus, getSetting, heldTickers, quotesFor, refreshQuotes, type Quote } from './marketData'
 
 export type Bucket = 'equity_us' | 'equity_intl' | 'bonds' | 'cash' | 'other'
@@ -39,7 +40,9 @@ export type Picture = {
   holdings: HoldingRow[]
   netWorth: { total_cents: number; assets_cents: number; liabilities_cents: number; investments_cents: number }
   deltas: { d1_cents: number | null; d30_cents: number | null; ytd_cents: number | null }
-  allocation: { actual_cents: Record<Bucket, number>; actual_pct: Record<Bucket, number>; target_pct: Record<Bucket, number>; drift_pts: Record<Bucket, number> }
+  allocation: { actual_cents: Record<Bucket, number>; actual_pct: Record<Bucket, number>; target_pct: Record<Bucket, number>; drift_pts: Record<Bucket, number>
+    /** Investment accounts whose positions aren't shared with us: counted in the total, in no bucket. */
+    unseen_cents: number; unseen_pct: number }
   cash: { cents: number; avg_monthly_outflow_cents: number; months: number | null; target_months: number }
   concentration: { names: { ticker: string; weight: number }[]; sectors: { sector: string; weight: number }[] }
   fmp: Awaited<ReturnType<typeof fmpStatus>>
@@ -50,6 +53,9 @@ type Security = { id: string; ticker: string | null; name: string | null; type: 
 type Holding = { account_id: string; security_id: string; quantity: number; cost_basis_cents: number | null; institution_price: number | null; institution_value_cents: number; as_of: string }
 
 const round = (n: number) => Math.round(n)
+/** An investment account with money in it but no positions: Plaid shares its balance only. */
+export const isUnseen = (a: Pick<AccountRow, 'is_liability' | 'account_type' | 'holdings_count' | 'value_cents'>) =>
+  !a.is_liability && a.account_type === 'investment' && a.holdings_count === 0 && a.value_cents > 0
 
 /** Asset-class bucket for one security, from Plaid's type, FMP's profile (if cached) and the household's own overrides. */
 function classify(s: Security, profile: { isEtf?: boolean; isFund?: boolean; country?: string; sector?: string } | undefined, overrides: Record<string, Bucket>): Bucket {
@@ -112,8 +118,8 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
       weight: 0, bucket: classify(s, p, overrides), sector: p?.sector ?? null,
     }
   })
-  const investments_cents = holdings.reduce((n, h) => n + h.value_cents, 0)
-  for (const h of holdings) h.weight = investments_cents > 0 ? (h.value_cents / investments_cents) * 100 : 0
+  const holdings_cents = holdings.reduce((n, h) => n + h.value_cents, 0)
+  for (const h of holdings) h.weight = holdings_cents > 0 ? (h.value_cents / holdings_cents) * 100 : 0
 
   // Account values: brokerages = their holdings when we have any, else the balance.
   const heldBy = new Map<string, { value: number; n: number }>()
@@ -126,6 +132,8 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   const assets_cents = accounts.filter((a) => !a.is_liability).reduce((n, a) => n + a.value_cents, 0)
   const liabilities_cents = accounts.filter((a) => a.is_liability).reduce((n, a) => n + Math.abs(a.value_cents), 0)
   const total_cents = assets_cents - liabilities_cents
+  const unseen_cents = accounts.filter(isUnseen).reduce((n, a) => n + a.value_cents, 0)
+  const investments_cents = holdings_cents + unseen_cents
 
   // Snapshots: write today's, read the comparison points.
   const today = chicagoDay()
@@ -136,23 +144,22 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   }
   const snaps = await db.select<{ day: string; net_worth_cents: number }[]>('household_snapshots', `select=day,net_worth_cents&day=lt.${today}&order=day.desc&limit=400`)
   const at = (onOrBefore: string) => (snaps.ok ? snaps.data.find((s) => s.day <= onOrBefore) : undefined)
+  // A missed snapshot may stand in for its neighbour, but a week-old one is not "1 day".
+  const near = (daysBack: number, slack: number) => { const s = at(ago(daysBack)); return s && s.day >= ago(daysBack + slack) ? s : undefined }
   const delta = (s: { net_worth_cents: number } | undefined) => (s ? total_cents - Number(s.net_worth_cents) : null)
-  const deltas = { d1_cents: delta(at(ago(1))), d30_cents: delta(at(ago(30))), ytd_cents: delta(at(ago(1)) && at(yearStart) ? at(yearStart) : undefined) }
+  const deltas = { d1_cents: delta(near(1, 1)), d30_cents: delta(near(30, 5)), ytd_cents: delta(at(ago(1)) && at(yearStart) ? at(yearStart) : undefined) }
 
   // Allocation: holdings by bucket, plus depository cash as cash.
   const actual_cents = { equity_us: 0, equity_intl: 0, bonds: 0, cash: 0, other: 0 } as Record<Bucket, number>
   for (const h of holdings) actual_cents[h.bucket] += h.value_cents
   const depositoryCash = accounts.filter((a) => !a.is_liability && a.account_type === 'depository').reduce((n, a) => n + Number(a.balance_available_cents ?? a.balance_current_cents ?? 0), 0)
   actual_cents.cash += depositoryCash
-  const allocTotal = BUCKETS.reduce((n, b) => n + actual_cents[b], 0)
+  const allocTotal = BUCKETS.reduce((n, b) => n + actual_cents[b], 0) + unseen_cents
   const actual_pct = Object.fromEntries(BUCKETS.map((b) => [b, allocTotal > 0 ? (actual_cents[b] / allocTotal) * 100 : 0])) as Record<Bucket, number>
   const drift_pts = Object.fromEntries(BUCKETS.map((b) => [b, actual_pct[b] - (target[b] ?? 0)])) as Record<Bucket, number>
 
   // Cash buffer: cash on hand vs average monthly outflow over the last 90 days.
-  const since = ago(90)
-  const flows = await db.select<{ amount_cents: number; plaid_category: string | null }[]>('transactions', `select=amount_cents,plaid_category&scope=eq.household&posted_on=gte.${since}&amount_cents=gt.0`)
-  const outflow = (flows.ok ? flows.data : []).filter((t) => !/^TRANSFER|^LOAN_PAYMENTS|^BANK_FEES$/.test(t.plaid_category ?? '')).reduce((n, t) => n + Number(t.amount_cents), 0)
-  const avg_monthly_outflow_cents = round(outflow / 3)
+  const { avg_monthly_outflow_cents } = await cashflowByCategory(db, 90)
   const cashCents = actual_cents.cash
   const cash = { cents: cashCents, avg_monthly_outflow_cents, months: avg_monthly_outflow_cents > 0 ? cashCents / avg_monthly_outflow_cents : null, target_months: targetMonths }
 
@@ -173,41 +180,22 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   return {
     asOf: new Date().toISOString(), accounts, holdings: holdings.sort((a, b) => b.value_cents - a.value_cents),
     netWorth: { total_cents, assets_cents, liabilities_cents, investments_cents },
-    deltas, allocation: { actual_cents, actual_pct, target_pct: target, drift_pts }, cash, concentration,
+    deltas, allocation: { actual_cents, actual_pct, target_pct: target, drift_pts, unseen_cents, unseen_pct: allocTotal > 0 ? (unseen_cents / allocTotal) * 100 : 0 }, cash, concentration,
     fmp: await fmpStatus(db), settings,
   }
 }
 
-/** Household cash flow by Plaid category over the last `days` days (positive = money out). */
+/** Household cash flow over the last `days` days. What counts as spending is decided in cashflow.ts. */
 export async function cashflowByCategory(db: StudioDb, days = 90) {
-  const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10)
-  const r = await db.select<{ amount_cents: number; plaid_category: string | null; merchant: string | null; posted_on: string }[]>('transactions', `select=amount_cents,plaid_category,merchant,posted_on&scope=eq.household&posted_on=gte.${since}&order=posted_on.desc&limit=3000`)
-  const rows = r.ok ? r.data : []
-  const by = new Map<string, { out_cents: number; in_cents: number; n: number }>()
-  for (const t of rows) {
-    const k = t.plaid_category ?? 'UNCATEGORIZED'
-    const x = by.get(k) ?? { out_cents: 0, in_cents: 0, n: 0 }
-    if (Number(t.amount_cents) > 0) x.out_cents += Number(t.amount_cents); else x.in_cents += -Number(t.amount_cents)
-    x.n++; by.set(k, x)
-  }
-  const categories = Array.from(by).map(([category, v]) => ({ category, ...v })).sort((a, b) => b.out_cents - a.out_cents)
-  const income_cents = rows.filter((t) => Number(t.amount_cents) < 0 && /INCOME|TRANSFER_IN/.test(t.plaid_category ?? '')).reduce((n, t) => n - Number(t.amount_cents), 0)
-  const outflow_cents = rows.filter((t) => Number(t.amount_cents) > 0 && !/^TRANSFER|^LOAN_PAYMENTS/.test(t.plaid_category ?? '')).reduce((n, t) => n + Number(t.amount_cents), 0)
-  // Likely recurring bills: same merchant 3+ times, ~monthly.
-  const byMerchant = new Map<string, { dates: string[]; amounts: number[] }>()
-  for (const t of rows) {
-    if (Number(t.amount_cents) <= 0 || !t.merchant) continue
-    const k = t.merchant.toLowerCase().trim()
-    const x = byMerchant.get(k) ?? { dates: [], amounts: [] }
-    x.dates.push(t.posted_on); x.amounts.push(Number(t.amount_cents)); byMerchant.set(k, x)
-  }
-  const recurring = Array.from(byMerchant).filter(([, v]) => v.dates.length >= 3).map(([merchant, v]) => {
-    const ds = v.dates.map((d) => Date.parse(d)).sort()
-    const gaps = ds.slice(1).map((d, i) => (d - ds[i]) / 86400_000)
-    const avgGap = gaps.reduce((a, b) => a + b, 0) / gaps.length
-    return { merchant, charges: v.dates.length, avg_gap_days: Math.round(avgGap), last_amount_cents: v.amounts[0], last_charge: v.dates[0], monthly: avgGap >= 26 && avgGap <= 35 }
-  }).filter((r) => r.monthly).sort((a, b) => b.last_amount_cents - a.last_amount_cents).slice(0, 25)
-  return { since, days, income_cents, outflow_cents, categories, recurring, transactions: rows.length }
+  const back = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10)
+  const [cards, r] = await Promise.all([
+    db.select<{ id: string }[]>('money_accounts', 'select=id&scope=eq.household&account_type=eq.credit'),
+    // A few days more than asked, so a card payment at the edge still finds its other side.
+    db.select<CashRow[]>('transactions', `select=account_id,amount_cents,plaid_category,merchant,posted_on&scope=eq.household&posted_on=gte.${back(days + PAIR_DAYS)}&order=posted_on.desc&limit=3000`),
+  ])
+  if (!cards.ok) throw new Error(cards.error)
+  if (!r.ok) throw new Error(r.error)
+  return summarizeCashflow(r.data.map((t) => ({ ...t, amount_cents: Number(t.amount_cents) })), new Set(cards.data.map((c) => c.id)), back(days), days)
 }
 
 /** Shortcut used by Settings and the advisor. */

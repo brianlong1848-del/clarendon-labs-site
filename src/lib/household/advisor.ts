@@ -11,8 +11,9 @@
 // Usage is tagged metadata.user_id = 'household' so the LLC can split the bill.
 
 import type { StudioDb } from '@/lib/money/studioDb'
-import { tickerContext, type TickerContext } from './marketData'
-import { buildPicture, cashflowByCategory, BUCKET_LABEL, type Picture } from './portfolio'
+import { getSetting, marketOpenNow, quotesFor, tickerContext, type TickerContext } from './marketData'
+import { buildPicture, cashflowByCategory, isUnseen, BUCKET_LABEL, type Picture } from './portfolio'
+import { dueKind, type AdvisorSchedule } from './schedule'
 
 export const ADVISOR_MODEL = () => process.env.HOUSEHOLD_ADVISOR_MODEL || 'claude-sonnet-5-5'
 export const advisorConfigured = () => !!process.env.ANTHROPIC_API_KEY
@@ -24,22 +25,24 @@ export type Action = {
   title: string; rationale: string; urgency: 'now' | 'this_week' | 'this_month' | 'someday'; confidence: 'low' | 'medium' | 'high'
 }
 export type AdvisorOutput = { summary_md: string; actions: Action[]; risks: string[]; questions_for_you: string[]; answer_md?: string }
-export type RunKind = 'weekly' | 'on_demand' | 'question'
+export type RunKind = 'daily' | 'weekly' | 'on_demand' | 'question'
 
 const usd = (c: number | null | undefined) => (c == null ? 'n/a' : `$${(c / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}`)
 const pct = (n: number | null | undefined, d = 1) => (n == null ? 'n/a' : `${n.toFixed(d)}%`)
 
 // ── Snapshot ─────────────────────────────────────────────────────────────────
 export type Snapshot = {
-  as_of: string
+  as_of: string; market_open: boolean
   net_worth: Picture['netWorth']; deltas: Picture['deltas']
-  accounts: { id: string; institution: string | null; name: string | null; type: string | null; subtype: string | null; value_cents: number; is_liability: boolean }[]
-  holdings: { ticker: string | null; name: string | null; account: string; quantity: number; cost_basis_cents: number | null; price: number | null; price_source: string; value_cents: number; gain_cents: number | null; gain_pct: number | null; weight: number; bucket: string; sector: string | null }[]
+  accounts: { id: string; institution: string | null; name: string | null; type: string | null; subtype: string | null; value_cents: number; is_liability: boolean; balance_as_of: string | null; positions_hidden: boolean }[]
+  holdings: { ticker: string | null; name: string | null; account: string; quantity: number; cost_basis_cents: number | null; price: number | null; price_source: string; price_as_of: string | null; value_cents: number; gain_cents: number | null; gain_pct: number | null; weight: number; bucket: string; sector: string | null }[]
   allocation: Picture['allocation']; cash: Picture['cash']; concentration: Picture['concentration']
   cashflow: Awaited<ReturnType<typeof cashflowByCategory>>
   investment_transactions_90d: { posted_on: string; type: string; subtype: string | null; ticker: string | null; quantity: number | null; price: number | null; amount_cents: number }[]
   realised_ytd: { gains_cents: number; losses_cents: number; sales: { posted_on: string; ticker: string | null; amount_cents: number }[] }
   tickers: TickerContext[]
+  watchlist: { ticker: string; price: number | null; change_pct: number | null; as_of: string | null }[]
+  previous_brief: { created_at: string; summary: string } | null
   settings: { target_allocation: unknown; cash_buffer_months: unknown; goals: unknown; risk_note: unknown; tax_bracket_note: unknown }
   done_recently: { title: string; kind: string; decided_at: string | null; status: string }[]
   open_actions: { id: string; title: string; kind: string; ticker: string | null; created: string }[]
@@ -49,12 +52,13 @@ export async function buildSnapshot(db: StudioDb): Promise<Snapshot> {
   const picture = await buildPicture(db, { refreshQuotes: true })
   const since90 = new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10)
   const yearStart = `${new Date().getFullYear()}-01-01`
-  const [cashflow, invTx, sales, decided, openActs] = await Promise.all([
+  const [cashflow, invTx, sales, decided, openActs, prev] = await Promise.all([
     cashflowByCategory(db, 90),
     db.select<{ posted_on: string; type: string; subtype: string | null; quantity: number | null; price: number | null; amount_cents: number; security: { ticker: string | null } | null }[]>('investment_transactions', `select=posted_on,type,subtype,quantity,price,amount_cents,security:securities(ticker)&posted_on=gte.${since90}&order=posted_on.desc&limit=200`),
     db.select<{ posted_on: string; amount_cents: number; quantity: number | null; price: number | null; security: { ticker: string | null } | null; security_id: string | null }[]>('investment_transactions', `select=posted_on,amount_cents,quantity,price,security_id,security:securities(ticker)&type=eq.sell&posted_on=gte.${yearStart}&order=posted_on.desc&limit=200`),
     db.select<{ title: string; kind: string; decided_at: string | null; status: string }[]>('advisor_actions', `select=title,kind,decided_at,status&status=in.(done,dismissed)&decided_at=gte.${since90}&order=decided_at.desc&limit=30`),
     db.select<{ id: string; title: string; kind: string; ticker: string | null; run: { created_at: string } | null }[]>('advisor_actions', 'select=id,title,kind,ticker,run:advisor_runs(created_at)&status=eq.open&order=run(created_at).desc&limit=20'),
+    db.select<{ created_at: string; output: { summary_md?: string } | null }[]>('advisor_runs', 'select=created_at,output&kind=neq.question&order=created_at.desc&limit=1'),
   ])
   // Realised gains this year: proceeds of each sale vs the position's average cost at the time is not available from Plaid,
   // so we approximate with the current average cost basis per share for the same security (labelled as such in the prompt).
@@ -70,17 +74,21 @@ export async function buildSnapshot(db: StudioDb): Promise<Snapshot> {
     if (gl != null) { if (gl >= 0) gains += gl; else losses += -gl }
     return { posted_on: s.posted_on, ticker: t, amount_cents: proceeds }
   })
-  const tickers = Array.from(new Set(picture.holdings.map((h) => h.ticker).filter((t): t is string => !!t))).slice(0, 25)
-  const ctx = await Promise.all(tickers.map((t) => tickerContext(db, t).catch(() => ({ ticker: t, profile: null, ratios: null, grades: null, target: null, dividends: null, news: null }))))
   const s = picture.settings
+  const watch = Array.isArray(s.watchlist) ? s.watchlist.filter((t): t is string => typeof t === 'string') : []
+  const tickers = Array.from(new Set([...picture.holdings.map((h) => h.ticker).filter((t): t is string => !!t), ...watch])).slice(0, 25)
+  const watchQuotes = await quotesFor(db, watch)
+  const ctx = await Promise.all(tickers.map((t) => tickerContext(db, t).catch(() => ({ ticker: t, profile: null, ratios: null, grades: null, target: null, dividends: null, news: null }))))
   return {
-    as_of: picture.asOf, net_worth: picture.netWorth, deltas: picture.deltas,
-    accounts: picture.accounts.map((a) => ({ id: a.id, institution: a.institution, name: a.name, type: a.account_type, subtype: a.account_subtype, value_cents: a.value_cents, is_liability: a.is_liability })),
-    holdings: picture.holdings.map((h) => ({ ticker: h.ticker, name: h.name, account: `${h.institution ?? ''} ${h.account_name}`.trim(), quantity: h.quantity, cost_basis_cents: h.cost_basis_cents, price: h.price, price_source: h.price_source, value_cents: h.value_cents, gain_cents: h.gain_cents, gain_pct: h.gain_pct, weight: Math.round(h.weight * 10) / 10, bucket: h.bucket, sector: h.sector })),
+    as_of: picture.asOf, market_open: marketOpenNow(), net_worth: picture.netWorth, deltas: picture.deltas,
+    accounts: picture.accounts.map((a) => ({ id: a.id, institution: a.institution, name: a.name, type: a.account_type, subtype: a.account_subtype, value_cents: a.value_cents, is_liability: a.is_liability, balance_as_of: a.balance_updated_at, positions_hidden: isUnseen(a) })),
+    holdings: picture.holdings.map((h) => ({ ticker: h.ticker, name: h.name, account: `${h.institution ?? ''} ${h.account_name}`.trim(), quantity: h.quantity, cost_basis_cents: h.cost_basis_cents, price: h.price, price_source: h.price_source, price_as_of: h.price_as_of, value_cents: h.value_cents, gain_cents: h.gain_cents, gain_pct: h.gain_pct, weight: Math.round(h.weight * 10) / 10, bucket: h.bucket, sector: h.sector })),
     allocation: picture.allocation, cash: picture.cash, concentration: picture.concentration, cashflow,
     investment_transactions_90d: (invTx.ok ? invTx.data : []).map((t) => ({ posted_on: t.posted_on, type: t.type, subtype: t.subtype, ticker: t.security?.ticker ?? null, quantity: t.quantity, price: t.price, amount_cents: Number(t.amount_cents) })),
     realised_ytd: { gains_cents: Math.round(gains), losses_cents: Math.round(losses), sales: saleRows.slice(0, 40) },
     tickers: ctx,
+    watchlist: watch.map((t) => ({ ticker: t, price: watchQuotes[t]?.price ?? null, change_pct: watchQuotes[t]?.change_pct ?? null, as_of: watchQuotes[t]?.as_of ?? null })),
+    previous_brief: prev.ok && prev.data[0]?.output?.summary_md ? { created_at: prev.data[0].created_at, summary: prev.data[0].output.summary_md } : null,
     settings: { target_allocation: s.target_allocation ?? null, cash_buffer_months: s.cash_buffer_months ?? 6, goals: s.goals ?? [], risk_note: s.risk_note ?? '', tax_bracket_note: s.tax_bracket_note ?? '' },
     done_recently: decided.ok ? decided.data : [],
     open_actions: (openActs.ok ? openActs.data : []).map((a) => ({ id: a.id, title: a.title, kind: a.kind, ticker: a.ticker, created: a.run?.created_at ?? '' })),
@@ -95,12 +103,18 @@ Rules, in priority order:
 2. Show the maths. Every recommendation names the dollar amount, the account it concerns, and the position size as % of the portfolio where relevant.
 3. For every buy, sell or trim: the thesis, what would change your mind, and the size as % of the portfolio. Never promise returns.
 4. Flag concentration: any one name over 10% of the portfolio, any one sector over 25%.
-5. Prices marked price_source "plaid" or "institution" are last close, not live. Realised-gain figures are approximations from current average cost; say so if they matter.
+5. Every price carries its date. When the market is closed, and for anything marked "plaid" or "institution", it is a last close, not live. If a price or balance is more than 4 days old, say so and do not base an action on it. Realised-gain figures are approximations from current average cost; say so if they matter.
 6. Respect the household's own notes (risk, goals, tax). Do not repeat an action the household already did or dismissed recently; build on it.
 7. Advice only. The household places every trade themselves. Never instruct an automated action.
-8. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
+8. Some investment accounts share only a balance, not their positions (marked POSITIONS HIDDEN). Never guess what is in them, never call them cash, and give no buy, sell, trim, harvest or rebalance advice that depends on them. Say in one short sentence that they are hidden; do not make an action or a question out of it.
+9. If the target allocation is marked NOT SET, it is the app's placeholder: do not call it the household's target or size trades to it. The cash buffer is separate from the target mix: only cash above the buffer is available to invest.
+10. Monthly spending already includes loan payments and payments to cards that are not connected. Payments to connected cards are left out, because their purchases are counted. Do not add either again.
+11. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
 
-Return ONLY the structured output through the tool: summary_md (markdown, ≤ 350 words), actions (each one concrete and checkable), risks (what could hurt them this quarter), questions_for_you (facts you lacked that would change the advice). When a specific question is asked, answer it in answer_md first (≤ 250 words), then still give the actions that follow from it.`
+A daily brief is short (summary ≤ 180 words, at most 5 actions). Lead with what changed since the previous brief. If nothing calls for a move today, say exactly that and return few or no actions; never invent one to fill the list. Where the previous brief's figures differ from today's data, today's data is right: correct it plainly.
+Your actions REPLACE every action still open from earlier briefs, so repeat any that still matters, with today's figures.
+
+Return ONLY the structured output through the tool: summary_md (markdown, ≤ 350 words, or the daily limit), actions (each one concrete and checkable), risks (what could hurt them this quarter), questions_for_you (facts you lacked that would change the advice). When a specific question is asked, answer it in answer_md first (≤ 250 words), then still give the actions that follow from it.`
 
 const TOOL = {
   name: 'household_brief',
@@ -139,16 +153,17 @@ const TOOL = {
 function describe(s: Snapshot, kind: RunKind, question?: string) {
   const a = s.allocation
   const lines: string[] = [
-    `As of ${s.as_of}. Run kind: ${kind}.`,
+    `As of ${s.as_of}. Run kind: ${kind}. The US market is ${s.market_open ? 'open' : 'closed'} right now.`,
+    s.previous_brief && !question ? `<previous_brief written="${s.previous_brief.created_at}">\n${s.previous_brief.summary}\n</previous_brief>` : '',
     question ? `QUESTION FROM THE HOUSEHOLD: ${question}` : '',
-    `<household_notes>\nrisk: ${s.settings.risk_note || '(none)'}\ntax: ${s.settings.tax_bracket_note || '(none)'}\ngoals: ${JSON.stringify(s.settings.goals)}\ntarget allocation (%): ${JSON.stringify(s.settings.target_allocation)}\ncash buffer target: ${String(s.settings.cash_buffer_months)} months\n</household_notes>`,
+    `<household_notes>\nrisk: ${s.settings.risk_note || '(none)'}\ntax: ${s.settings.tax_bracket_note || '(none)'}\ngoals: ${JSON.stringify(s.settings.goals)}\ntarget allocation (%): ${s.settings.target_allocation ? JSON.stringify(s.settings.target_allocation) : 'NOT SET (placeholder shown below)'}\ncash buffer target: ${String(s.settings.cash_buffer_months)} months\n</household_notes>`,
     `<net_worth>total ${usd(s.net_worth.total_cents)} · assets ${usd(s.net_worth.assets_cents)} · liabilities ${usd(s.net_worth.liabilities_cents)} · invested ${usd(s.net_worth.investments_cents)} · 1d ${usd(s.deltas.d1_cents)} · 30d ${usd(s.deltas.d30_cents)} · ytd ${usd(s.deltas.ytd_cents)}</net_worth>`,
-    `<accounts>\n${s.accounts.map((x) => `${x.id} | ${x.institution ?? ''} ${x.name ?? ''} | ${x.type ?? ''}/${x.subtype ?? ''} | ${x.is_liability ? 'LIABILITY ' : ''}${usd(x.value_cents)}`).join('\n') || '(none)'}\n</accounts>`,
-    `<allocation>\n${(Object.keys(a.actual_pct) as (keyof typeof a.actual_pct)[]).map((b) => `${BUCKET_LABEL[b]}: now ${pct(a.actual_pct[b])} (${usd(a.actual_cents[b])}) · target ${pct(a.target_pct[b], 0)} · drift ${a.drift_pts[b] >= 0 ? '+' : ''}${a.drift_pts[b].toFixed(1)} pts`).join('\n')}\n</allocation>`,
+    `<accounts>\n${s.accounts.map((x) => `${x.id} | ${x.institution ?? ''} ${x.name ?? ''} | ${x.type ?? ''}/${x.subtype ?? ''} | ${x.is_liability ? 'LIABILITY ' : ''}${usd(x.value_cents)} | balance as of ${x.balance_as_of?.slice(0, 10) ?? 'unknown'}${x.positions_hidden ? ' | POSITIONS HIDDEN' : ''}`).join('\n') || '(none)'}\n</accounts>`,
+    `<allocation>\n${(Object.keys(a.actual_pct) as (keyof typeof a.actual_pct)[]).map((b) => `${BUCKET_LABEL[b]}: now ${pct(a.actual_pct[b])} (${usd(a.actual_cents[b])}) · target ${pct(a.target_pct[b], 0)} · drift ${a.drift_pts[b] >= 0 ? '+' : ''}${a.drift_pts[b].toFixed(1)} pts`).join('\n')}${a.unseen_cents ? `\nPOSITIONS HIDDEN: ${pct(a.unseen_pct)} (${usd(a.unseen_cents)}) is invested in assets we cannot see, so the drift figures above are not reliable.` : ''}\n</allocation>`,
     `<cash_buffer>cash ${usd(s.cash.cents)} · avg monthly outflow ${usd(s.cash.avg_monthly_outflow_cents)} · months covered ${s.cash.months?.toFixed(1) ?? 'unknown'} · target ${s.cash.target_months}</cash_buffer>`,
     `<concentration>names: ${s.concentration.names.map((n) => `${n.ticker} ${pct(n.weight)}`).join(', ') || 'n/a'} · sectors: ${s.concentration.sectors.map((n) => `${n.sector} ${pct(n.weight)}`).join(', ') || 'n/a'}</concentration>`,
-    `<holdings>\n${s.holdings.map((h) => `${h.ticker ?? '(no ticker)'} | ${h.name ?? ''} | ${h.account} | qty ${h.quantity} | price ${h.price ?? 'n/a'} (${h.price_source}) | value ${usd(h.value_cents)} | cost ${usd(h.cost_basis_cents)} | gain ${usd(h.gain_cents)} (${pct(h.gain_pct)}) | weight ${pct(h.weight)} | ${h.bucket}${h.sector ? ` · ${h.sector}` : ''}`).join('\n') || '(none)'}\n</holdings>`,
-    `<cash_flow_90d>income ${usd(s.cashflow.income_cents)} · outflow ${usd(s.cashflow.outflow_cents)}\nby category: ${s.cashflow.categories.slice(0, 12).map((c) => `${c.category} ${usd(c.out_cents)}`).join(', ') || 'n/a'}\nrecurring bills: ${s.cashflow.recurring.slice(0, 12).map((r) => `${r.merchant} ${usd(r.last_amount_cents)}/mo`).join(', ') || 'n/a'}</cash_flow_90d>`,
+    `<holdings>\n${s.holdings.map((h) => `${h.ticker ?? '(no ticker)'} | ${h.name ?? ''} | ${h.account} | qty ${h.quantity} | price ${h.price ?? 'n/a'} (${h.price_source}, ${h.price_as_of?.slice(0, 10) ?? 'no date'}) | value ${usd(h.value_cents)} | cost ${usd(h.cost_basis_cents)} | gain ${usd(h.gain_cents)} (${pct(h.gain_pct)}) | weight ${pct(h.weight)} | ${h.bucket}${h.sector ? ` · ${h.sector}` : ''}`).join('\n') || '(none)'}\n</holdings>`,
+    `<cash_flow_90d>income ${usd(s.cashflow.income_cents)} (deposits: ${s.cashflow.income_deposits.map((d) => `${d.posted_on} ${usd(d.amount_cents)}`).join(', ') || 'none'}) · spending ${usd(s.cashflow.outflow_cents)}\nloans and unconnected cards paid (included in spending): ${s.cashflow.loan_payments.map((l) => `${l.payee} ${usd(l.cents)} in ${l.n}`).join(', ') || 'none'}\npaid to connected cards (not spending): ${usd(s.cashflow.card_payments_cents)}\nby category: ${s.cashflow.categories.slice(0, 12).map((c) => `${c.category} ${usd(c.out_cents)}`).join(', ') || 'n/a'}\nrecurring bills: ${s.cashflow.recurring.slice(0, 12).map((r) => `${r.merchant} ${usd(r.last_amount_cents)}/mo`).join(', ') || 'n/a'}</cash_flow_90d>`,
     `<investment_transactions_90d>\n${s.investment_transactions_90d.slice(0, 60).map((t) => `${t.posted_on} ${t.subtype ?? t.type} ${t.ticker ?? ''} qty ${t.quantity ?? ''} @ ${t.price ?? ''} amount ${usd(t.amount_cents)}`).join('\n') || '(none)'}\n</investment_transactions_90d>`,
     `<tax_context>realised YTD (approx., current avg cost): gains ${usd(s.realised_ytd.gains_cents)} · losses ${usd(s.realised_ytd.losses_cents)}\nsales YTD: ${s.realised_ytd.sales.slice(0, 20).map((x) => `${x.posted_on} ${x.ticker ?? ''} ${usd(x.amount_cents)}`).join('; ') || 'none'}\nwash-sale window: 30 days either side of any sale.</tax_context>`,
     `<market_context>\n${s.tickers.map((t) => [
@@ -158,6 +173,7 @@ function describe(s: Snapshot, kind: RunKind, question?: string) {
       t.dividends?.length ? `  dividends: ${t.dividends.map((d) => `${d.date} ${d.dividend}`).join(', ')}` : '',
       t.news?.length ? `  news: ${t.news.map((n) => `"${n.title}" (${n.site}, ${n.publishedDate?.slice(0, 10)})`).join('; ')}` : '  news: not available on this data plan',
     ].filter(Boolean).join('\n')).join('\n') || '(no tickers)'}\n</market_context>`,
+    s.watchlist.length ? `<watchlist note="not held">\n${s.watchlist.map((w) => `${w.ticker} ${w.price ?? 'no price on this data plan'}${w.change_pct != null ? ` (${pct(w.change_pct)})` : ''}${w.as_of ? ` as of ${w.as_of.slice(0, 10)}` : ''}`).join('\n')}\n</watchlist>` : '',
     `<already_decided_90d>\n${s.done_recently.map((d) => `${d.status.toUpperCase()} ${d.decided_at?.slice(0, 10) ?? ''}: ${d.title} [${d.kind}]`).join('\n') || '(nothing yet)'}\n</already_decided_90d>`,
     `<still_open_from_earlier_runs>\n${s.open_actions.map((o) => `${o.created.slice(0, 10)}: ${o.title} [${o.kind}${o.ticker ? ` ${o.ticker}` : ''}]`).join('\n') || '(none)'}\n</still_open_from_earlier_runs>`,
     question ? 'Answer the question first (answer_md), then give the brief. Call the household_brief tool.' : 'Write the brief. Call the household_brief tool.',
@@ -219,7 +235,12 @@ export async function runAdvisor(db: StudioDb, kind: RunKind, opts: { question?:
   if (output.actions.length) {
     const rows = output.actions.map((a) => ({ run_id: runId, kind: a.kind, ticker: a.ticker, account_id: a.account_id, amount_cents: a.amount_cents, title: a.title, rationale: a.rationale, urgency: a.urgency, confidence: a.confidence, status: 'open' }))
     const r = await db.insertIgnore('advisor_actions', rows, 'id')
-    if (!r.ok) console.error(`[advisor] actions: ${r.error}`)
+    if (!r.ok) throw new Error(`Brief saved, but its actions couldn’t be: ${r.error}`)
+  }
+  // A full brief replaces the open list (it was told to repeat what still matters); an answer to a question doesn't.
+  if (kind !== 'question') {
+    const r = await db.patch('advisor_actions', `status=eq.open&run_id=neq.${runId}`, { status: 'superseded' })
+    if (!r.ok) console.error(`[advisor] supersede: ${r.error}`)
   }
   console.log(`[advisor] ${kind} run ${runId} by ${model}${fellBack ? ' (FALLBACK model)' : ''}: ${output.actions.length} actions, ${input_tokens ?? '?'} in / ${output_tokens ?? '?'} out`)
   return { id: runId, output, model, input_tokens, output_tokens }
@@ -248,15 +269,12 @@ function validate(raw: unknown, s: Snapshot): AdvisorOutput | null {
   return { summary_md: o.summary_md.trim().slice(0, 6000), answer_md: typeof o.answer_md === 'string' ? o.answer_md.trim().slice(0, 4000) : undefined, actions, risks: strs(o.risks, 8), questions_for_you: strs(o.questions_for_you, 6) }
 }
 
-/** Is it time for the weekly run? Today (Central) is the scheduled weekday and no weekly run in six days.
- *  The hour is fixed by the daily cron (07:00 CST / 08:00 CDT); advisor_schedule.hour_ct is kept but not read. */
-export async function weeklyDue(db: StudioDb, now = new Date()): Promise<boolean> {
-  const schedRes = await db.select<{ value: { weekday?: number; hour_ct?: number } }[]>('household_settings', 'select=value&key=eq.advisor_schedule')
-  const sched = (schedRes.ok ? schedRes.data[0]?.value : undefined) ?? { weekday: 1, hour_ct: 7 }
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' }).formatToParts(now)
-  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '')
-  if (wd !== (sched.weekday ?? 1)) return false
-  const last = await db.select<{ created_at: string }[]>('advisor_runs', 'select=created_at&kind=eq.weekly&order=created_at.desc&limit=1')
-  const lastAt = last.ok && last.data[0] ? Date.parse(last.data[0].created_at) : 0
-  return now.getTime() - lastAt > 6 * 86400_000
+/** Which scheduled brief (if any) this cron call should write. */
+export async function scheduledKindDue(db: StudioDb, now = new Date()) {
+  const [saved, last] = await Promise.all([
+    getSetting<Partial<AdvisorSchedule>>(db, 'advisor_schedule'),
+    db.select<{ created_at: string }[]>('advisor_runs', 'select=created_at&kind=in.(daily,weekly)&order=created_at.desc&limit=1'),
+  ])
+  if (!last.ok) throw new Error(last.error) // unknown is not "never ran": don't pay for a second brief
+  return dueKind(saved, last.data[0]?.created_at ?? null, now)
 }

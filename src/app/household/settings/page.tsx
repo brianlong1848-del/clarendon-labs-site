@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react'
 import { AdminShell, C, Label, btn } from '@/components/AdminNav'
 import { HouseholdTabs, Pill, card, usd, ago, useHousehold, post, input } from '@/components/household/shared'
 import type { Bucket } from '@/lib/household/portfolio'
+import type { AdvisorSchedule } from '@/lib/household/schedule'
 
 // Household → Settings: connect an account (by type), target allocation, cash
 // buffer, goals, notes, FMP status, advisor schedule, members.
 
-type Settings = { target_allocation: Record<Bucket, number>; cash_buffer_months: number; goals: { name: string; target_cents: number; by: string | null }[]; risk_note: string; tax_bracket_note: string; advisor_schedule: { weekday: number; hour_ct: number }; watchlist: string[]; asset_class_overrides: Record<string, Bucket> }
+type Settings = { target_allocation: Record<Bucket, number>; cash_buffer_months: number; goals: { name: string; target_cents: number; by: string | null }[]; risk_note: string; tax_bracket_note: string; advisor_schedule: AdvisorSchedule; watchlist: string[]; asset_class_overrides: Record<string, Bucket> }
 type Data = { settings: Settings; fmp: { configured: boolean; callsToday: number; cap: number; lastError: string | null; lastCallAt: string | null; marketOpen: boolean } | null; members: { email: string; display_name: string | null }[]; advisorModel: string; plaidSandbox: boolean }
 type Item = { id: string; institution: string | null; status: string; last_synced_at: string | null; last_error: string | null; products: string[]; accounts: { id: string; name: string | null; mask: string | null; account_type: string | null }[] }
 
@@ -205,10 +206,12 @@ export default function HouseholdSettings() {
         {draft && d && (
           <div data-card style={card}>
             <h2 style={h2}>Advisor schedule</h2>
-            <p style={p}>The weekly brief runs on this day, around 7 AM Central (the hosting plan allows one daily run). Model: <code style={{ fontFamily: C.mono, fontSize: 12.5 }}>{d.advisorModel}</code>.</p>
+            <p style={p}>The brief is written around 7 AM Central, before the market opens. Each one replaces the open actions of the last. Model: <code style={{ fontFamily: C.mono, fontSize: 12.5 }}>{d.advisorModel}</code>.</p>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select style={{ ...input, width: 'auto' }} value={draft.advisor_schedule.weekday} onChange={(e) => setDraft({ ...draft, advisor_schedule: { ...draft.advisor_schedule, weekday: Number(e.target.value) } })}>
-                {WEEKDAYS.map((w, i) => <option key={w} value={i}>{w}</option>)}
+              <select aria-label="When the brief runs" style={{ ...input, width: 'auto' }} value={draft.advisor_schedule.cadence === 'weekly' ? draft.advisor_schedule.weekday : 'weekday'}
+                onChange={(e) => setDraft({ ...draft, advisor_schedule: e.target.value === 'weekday' ? { ...draft.advisor_schedule, cadence: 'weekday' } : { ...draft.advisor_schedule, cadence: 'weekly', weekday: Number(e.target.value) } })}>
+                <option value="weekday">Every weekday</option>
+                {WEEKDAYS.map((w, i) => <option key={w} value={i}>{`${w}s only`}</option>)}
               </select>
               <button style={btn('ghost')} disabled={busy} onClick={() => save('advisor_schedule', { ...draft.advisor_schedule, hour_ct: 7 })}>Save</button>
             </div>

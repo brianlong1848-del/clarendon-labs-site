@@ -14,8 +14,10 @@ const BUCKET_LABEL: Record<Bucket, string> = { equity_us: 'US stocks', equity_in
 const BUCKET_COLOR: Record<Bucket, string> = { equity_us: '#0B7A83', equity_intl: '#4F46E5', bonds: '#B45309', cash: '#2BD4E0', other: '#8A919E' }
 const BUCKETS: Bucket[] = ['equity_us', 'equity_intl', 'bonds', 'cash', 'other']
 
+const HIDDEN_COLOR = '#D5D9E0'
+
 function Donut({ actual, target }: { actual: Record<Bucket, number>; target: Record<Bucket, number> }) {
-  const stops = (m: Record<Bucket, number>) => { let acc = 0; return BUCKETS.map((b) => { const from = acc; acc += m[b] ?? 0; return `${BUCKET_COLOR[b]} ${from}% ${acc}%` }).join(', ') }
+  const stops = (m: Record<Bucket, number>) => { let acc = 0; return BUCKETS.map((b) => { const from = acc; acc += m[b] ?? 0; return `${BUCKET_COLOR[b]} ${from}% ${acc}%` }).concat(acc < 99.9 ? `${HIDDEN_COLOR} ${acc}% 100%` : []).join(', ') }
   return (
     <div style={{ position: 'relative', width: 150, height: 150, flex: 'none' }} aria-label="Allocation against target">
       <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: `conic-gradient(${stops(actual)})` }} />
@@ -74,18 +76,26 @@ export default function HouseholdOverview() {
                 {BUCKETS.filter((b) => d.allocation.actual_pct[b] > 0 || d.allocation.target_pct[b] > 0).map((b) => {
                   const drift = d.allocation.drift_pts[b]
                   const off = Math.abs(drift) > 5
+                  const known = !d.allocation.unseen_cents // drift means nothing while part of the money is hidden
                   return (
                     <div key={b} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
                       <span style={{ width: 9, height: 9, borderRadius: 99, background: BUCKET_COLOR[b], flex: 'none' }} />
                       <span style={{ flex: 1 }}>{BUCKET_LABEL[b]}</span>
                       <span style={{ fontVariantNumeric: 'tabular-nums', color: C.ink2 }}>{pct(d.allocation.actual_pct[b], 0)} <span style={{ color: C.soft }}>/ {pct(d.allocation.target_pct[b], 0)}</span></span>
-                      <Pill tone={off ? 'amber' : 'neutral'}>{drift > 0 ? '+' : ''}{drift.toFixed(0)} pts</Pill>
+                      {known && <Pill tone={off ? 'amber' : 'neutral'}>{drift > 0 ? '+' : ''}{drift.toFixed(0)} pts</Pill>}
                     </div>
                   )
                 })}
+                {d.allocation.unseen_cents > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 99, background: HIDDEN_COLOR, flex: 'none' }} />
+                    <span style={{ flex: 1 }}>Invested, positions not shared</span>
+                    <span style={{ fontVariantNumeric: 'tabular-nums', color: C.ink2 }}>{pct(d.allocation.unseen_pct, 0)}</span>
+                  </div>
+                )}
               </div>
             </div>
-            <div style={{ fontSize: 12.5, color: C.soft }}>Drift over 5 points is where the advisor suggests rebalancing. <Link href="/household/settings" style={{ color: C.mint }}>Change the target</Link></div>
+            <div style={{ fontSize: 12.5, color: C.soft }}>{d.allocation.unseen_cents > 0 ? 'Drift shows once your investment accounts share their positions. ' : 'Drift over 5 points is where the advisor suggests rebalancing. '}<Link href="/household/settings" style={{ color: C.mint }}>Change the target</Link></div>
           </div>
 
           {/* Cash buffer */}
@@ -126,7 +136,7 @@ export default function HouseholdOverview() {
         <div data-card style={{ ...card, display: 'grid', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
             <Label>Latest brief</Label>
-            {d.brief && <span style={{ fontSize: 12.5, color: C.soft }}>{d.brief.kind === 'weekly' ? 'Weekly' : 'On demand'} · {ago(d.brief.created_at)}</span>}
+            {d.brief && <span style={{ fontSize: 12.5, color: C.soft }}>{d.brief.kind === 'daily' ? 'Daily' : d.brief.kind === 'weekly' ? 'Weekly' : 'On demand'} · {ago(d.brief.created_at)}</span>}
           </div>
           {!d.brief ? (
             <div style={{ fontSize: 14, color: C.ink2, lineHeight: 1.5 }}>
