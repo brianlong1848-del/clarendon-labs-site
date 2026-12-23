@@ -26,6 +26,7 @@ import type { AudiencePreset } from './presets'
 import { STORE_APPS, downloadLink } from './store'
 import { metaSetStatus } from './control'
 import { metaInstalls } from './metaInstalls'
+import { metaPurchaseValue } from './metaPurchases'
 
 const G = 'https://graph.facebook.com/v22.0'  // v22+: Instagram ads use instagram_user_id
 const token = () => process.env.META_ACCESS_TOKEN
@@ -521,7 +522,7 @@ export async function metaCampaignDays(start: string | 'lifetime', end: string):
           day: r.date_start, spend_cents: Math.round(Number(r.spend ?? 0) * 100), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0),
           installs: kid ? 0 : metaInstalls(r.actions),
           conversions: 0,
-          purchase_value_cents: kid ? 0 : Math.round(sum(r.action_values, ['app_custom_event.fb_mobile_purchase', 'omni_purchase']) * 100),
+          purchase_value_cents: kid ? 0 : Math.round(metaPurchaseValue(r.action_values) * 100),
           currency: r.account_currency ?? 'USD', app_slug: app,
           reach: r.reach != null ? Number(r.reach) : undefined, cpm_cents: r.cpm != null ? Math.round(Number(r.cpm) * 100) : undefined, ctr: r.ctr != null ? Number(r.ctr) : undefined,
           video_views: r.video_play_actions ? sum(r.video_play_actions, ['video_view']) : undefined,
