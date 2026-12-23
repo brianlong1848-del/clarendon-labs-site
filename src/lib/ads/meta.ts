@@ -543,6 +543,26 @@ export async function metaLifetimeCents(accountId: string = adAccountId()): Prom
   return Math.round((body.data ?? []).reduce((t: number, r: any) => t + Number(r.spend ?? 0), 0) * 100)
 }
 
+/** Every campaign's lifetime total on the shared account. A campaign that never delivered has no entry. Throws when Meta doesn't answer in full. */
+export async function metaLifetimeByCampaign(): Promise<Record<string, { spend_cents: number; impressions: number; clicks: number }>> {
+  if (!token()) throw new Error('META_ACCESS_TOKEN is not set')
+  const out: Record<string, { spend_cents: number; impressions: number; clicks: number }> = {}
+  let url: string | null = `${G}/${act()}/insights?${new URLSearchParams({ level: 'campaign', date_preset: 'maximum', limit: '500', fields: 'campaign_id,spend,impressions,clicks', access_token: token()! })}`
+  for (let pages = 0; url; pages++) {
+    if (pages >= 20) throw new Error('Meta lifetime report has too many pages to read in full')
+    const body: any = await call(url)
+    if (!Array.isArray(body.data)) throw new Error('Meta lifetime report came back without a list')
+    for (const r of body.data) out[String(r.campaign_id)] = { spend_cents: Math.round(Number(r.spend ?? 0) * 100), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0) }
+    url = body.paging?.next ?? null
+  }
+  return out
+}
+
+/** The shared ad account's reporting time zone ("America/Chicago"). */
+export async function metaTimeZone(): Promise<string | undefined> {
+  return (await get(act(), { fields: 'timezone_name' })).timezone_name || undefined
+}
+
 /** Ad accounts whose ads were bought inside the Instagram / Facebook app
  *  through the App Store ("Funds for ads"). Their spend is in the Money ledger
  *  as in-app boosts, never in ad_spend. */

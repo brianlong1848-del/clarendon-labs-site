@@ -139,17 +139,19 @@ export async function adsReportForSession(sb: SupabaseClient, days: number, opts
 }
 
 /** The report through the service role (cron / no session), or null when the Studio DB isn't configured. */
-export async function adsReportForService(days: number): Promise<AdsReport | null> {
+export async function adsReportForService(days: number, window?: { start: string; end: string }): Promise<AdsReport | null> {
   const db = studioDb()
   if (!db) return null
-  const since = sinceDay(days)
+  // `window` = exact dates, both ends included (the weekly report); otherwise the last `days` days.
+  const since = window?.start ?? sinceDay(days)
+  const until = (col: string) => (window ? `&${col}=lte.${window.end}` : '')
   const [ads, rev, apps] = await Promise.all([
-    db.select<AdRow[]>('ad_spend', `select=${AD_COLS}&owner_id=eq.${db.owner}&day=gte.${since}&order=day`),
-    db.select<RevenueRow[]>('revenue', `select=${REV_COLS}&owner_id=eq.${db.owner}&period=gte.${since}&is_test=eq.false&source=neq.play`),
+    db.select<AdRow[]>('ad_spend', `select=${AD_COLS}&owner_id=eq.${db.owner}&day=gte.${since}${until('day')}&order=day`),
+    db.select<RevenueRow[]>('revenue', `select=${REV_COLS}&owner_id=eq.${db.owner}&period=gte.${since}${until('period')}&is_test=eq.false&source=neq.play`),
     db.select<AppName[]>('apps', 'select=slug,name'),
   ])
   if (!ads.ok) throw new Error(ads.error)
-  return buildAdsReport({ ads: ads.data ?? [], rev: rev.ok ? rev.data ?? [] : [], apps: apps.ok ? apps.data ?? [] : [], days })
+  return buildAdsReport({ ads: ads.data ?? [], rev: rev.ok ? rev.data ?? [] : [], apps: apps.ok ? apps.data ?? [] : [], days, since })
 }
 
 // ─── Why a campaign shows no installs (handoff fix 6) ───────────────────────

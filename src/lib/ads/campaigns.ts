@@ -11,6 +11,7 @@ import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { tiktokAdvertiserId, tiktokCached, tiktokCampaigns, tiktokStatusWord, tiktokToken } from '@/lib/analytics/tiktok'
 import { adAccountId, metaAdInsights, metaCampaignAds, metaCampaignAdSets, metaCampaignDays, metaCampaignInfo, metaStatusWord, type Promotion } from './meta'
 import { scheduleEnded } from './ended'
+import type { Lifetime } from './lifetime'
 import { rest } from '@/lib/publish/store'
 import { adsManagerUrl, tiktokAdGroupEnds } from './tiktok'
 import { campaignMedia, mediaFields, type AdMedia } from './media'
@@ -50,6 +51,8 @@ export type CampaignRow = MediaFields & {
   installs?: number; cpi_cents?: number
   daily: { day: string; spend_cents: number; impressions?: number; views15s?: number; clicks?: number; reach?: number }[]
   ads: CampaignAd[]
+  /** The whole run (./lifetimeRead.ts attaches it). Absent = unknown, which is not zero. */
+  lifetime?: Lifetime
   /** Set when a Studio boost created it. */
   promotion_id?: string
   url?: string
@@ -78,6 +81,8 @@ const HOUR = 60 * 60_000
 
 export type Range = '7d' | '30d' | '90d'
 export const RANGES: Range[] = ['7d', '30d', '90d']
+/** Fixed dates (the weekly report's Monday–Sunday) instead of "the last N days". */
+export type DateWindow = { start: string; end: string }
 export function rangeDates(r: Range) {
   const days = r === '7d' ? 7 : r === '90d' ? 90 : 30
   const end = new Date()
@@ -96,11 +101,13 @@ export const INSTALLS_NOTE = 'Installs and cost per install per ad appear once A
  *  rebuild says where the time went (consoleSummary build_ms). Timing only. */
 export type CampaignTimings = Record<string, number>
 
-export async function campaignsFor(appId: string | 'all', range: Range, fresh = false): Promise<{ campaigns: CampaignRow[]; errors: string[]; timings: CampaignTimings }> {
+export async function campaignsFor(appId: string | 'all', range: Range | DateWindow, fresh = false): Promise<{ campaigns: CampaignRow[]; errors: string[]; timings: CampaignTimings }> {
   const t0 = Date.now(), timings: CampaignTimings = {}
   const mark = (k: string) => { timings[k] = Date.now() - t0 }
   const slowest = (k: string, startedAt: number) => { timings[k] = Math.max(timings[k] ?? 0, Date.now() - startedAt) }
-  const { start, end } = rangeDates(range)
+  const { start, end } = typeof range === 'string' ? rangeDates(range) : range
+  // Fixed dates stop before today, so there are no recent days to wait out (see scheduleEnded).
+  const quietDays = typeof range === 'string' ? undefined : 1
   const apps = PUBLISH_APPS.filter((a) => appId === 'all' || a.id === appId)
   const errors: string[] = []
   const promos = await rest<Pick<Promotion, 'id' | 'app_id' | 'campaign_id' | 'network' | 'status' | 'start_at' | 'end_at'>[]>('studio_promotions?campaign_id=not.is.null&select=id,app_id,campaign_id,network,status,start_at,end_at').catch(() => [])
@@ -139,7 +146,7 @@ export async function campaignsFor(appId: string | 'all', range: Range, fresh = 
         const ends = await cached(`tiktok-adgroup-ends:${advertiserId}:${open.map((r) => r.campaign_id).sort().join(',')}`, fresh,
           () => tiktokAdGroupEnds(advertiserId, open.map((r) => r.campaign_id)).then((m) => Object.fromEntries(m)), HOUR).catch(() => ({} as Record<string, { end_time: string | null; status?: string }[]>))
         for (const r of open) {
-          const endDay = scheduleEnded(ends[r.campaign_id], r.daily)
+          const endDay = scheduleEnded(ends[r.campaign_id], r.daily, undefined, quietDays)
           if (!endDay) continue
           r.status = 'ended'
           r.status_note = `Every ad group ended (last on ${endDay}); nothing spent since.`
@@ -202,7 +209,7 @@ export async function campaignsFor(appId: string | 'all', range: Range, fresh = 
       if (r.status === 'running' || r.status === 'unknown' || r.status == null) {
         try {
           const sets = await cached(`meta-adsets:${r.campaign_id}`, fresh, () => metaCampaignAdSets(r.campaign_id), HOUR)
-          const endDay = scheduleEnded(sets, r.daily)
+          const endDay = scheduleEnded(sets, r.daily, undefined, quietDays)
           if (endDay) {
             r.status = 'ended'
             r.status_note = `Every ad set ended (last on ${endDay}); nothing spent since. Meta still lists the campaign as active.`

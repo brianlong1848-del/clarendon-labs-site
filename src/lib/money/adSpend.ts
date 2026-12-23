@@ -101,6 +101,29 @@ export async function tiktokLifetimeCents(advertiserId: string): Promise<number>
   return Math.round((data?.list ?? []).reduce((t: number, r: any) => t + n(r.metrics?.spend), 0) * 100)
 }
 
+/** Every campaign's own lifetime total on one account (deleted ones included). A campaign that never delivered has no entry, or a zero one. Throws when TikTok doesn't answer in full. */
+export async function tiktokLifetimeByCampaign(advertiserId: string): Promise<Record<string, { spend_cents: number; impressions: number; clicks: number }>> {
+  const out: Record<string, { spend_cents: number; impressions: number; clicks: number }> = {}
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    if (page > 20) throw new Error('TikTok lifetime report has too many pages to read in full')
+    const data: any = await tiktokCall('/report/integrated/get/', { query: {
+      advertiser_id: advertiserId, report_type: 'BASIC', data_level: 'AUCTION_CAMPAIGN', dimensions: JSON.stringify(['campaign_id']),
+      metrics: JSON.stringify(['spend', 'impressions', 'clicks']), query_lifetime: 'true', filtering: ALL_CAMPAIGNS, page: String(page), page_size: '1000',
+    } })
+    // "Not in the list" is read as "never delivered", so an answer without a list is a failure, not an empty account.
+    if (!Array.isArray(data?.list)) throw new Error('TikTok lifetime report came back without a list')
+    pages = Number(data?.page_info?.total_page ?? 1)
+    for (const r of data.list) out[String(r.dimensions?.campaign_id ?? '')] = { spend_cents: Math.round(n(r.metrics?.spend) * 100), impressions: n(r.metrics?.impressions), clicks: n(r.metrics?.clicks) }
+  }
+  return out
+}
+
+/** The ad account's reporting time zone (mostly fixed offsets, "Etc/GMT+6"). */
+export async function tiktokTimeZone(advertiserId: string): Promise<string | undefined> {
+  const data: any = await tiktokCall('/advertiser/info/', { query: { advertiser_ids: JSON.stringify([advertiserId]), fields: JSON.stringify(['advertiser_id', 'timezone']) } })
+  return data?.list?.[0]?.timezone || undefined
+}
+
 /** The day each ad account was opened (ISO), the earliest it can have spent. */
 export async function tiktokAccountStarts(advertiserIds: string[]): Promise<Record<string, string>> {
   if (!advertiserIds.length) return {}

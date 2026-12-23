@@ -21,13 +21,15 @@ function when(s?: string | null): number | undefined {
 /**
  * Over by its own schedule: every ad set has an end time in the past (archived
  * or deleted ones don't count against it), and nothing was spent on the last
- * ENDED_QUIET_DAYS days (Central time, today included). Returns the last ad
+ * `quietDays` days (Central time, today included). Returns the last ad
  * set's end day (ISO, Central), or null when it isn't over.
  */
 export function scheduleEnded(
   adsets: { end_time?: string | null; status?: string | null }[] | undefined,
   daily: { day: string; spend_cents: number }[],
   now = Date.now(),
+  /** The weekly report passes 1: its days stop on Sunday, so on Monday "quiet for 3 days" would hide a campaign that ended on schedule that weekend. */
+  quietDays = ENDED_QUIET_DAYS,
 ): string | null {
   if (!adsets?.length) return null
   let last = 0
@@ -37,7 +39,7 @@ export function scheduleEnded(
     if (t == null || t > now) return null
     last = Math.max(last, t)
   }
-  const quietFrom = dayKey(new Date(now - (ENDED_QUIET_DAYS - 1) * 86400000))
+  const quietFrom = dayKey(new Date(now - (quietDays - 1) * 86400000))
   if (daily.some((d) => d.day >= quietFrom && d.spend_cents > 0)) return null
   return dayKey(new Date(last || now))
 }
