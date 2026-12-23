@@ -108,8 +108,9 @@ Rules, in priority order:
 7. Advice only. The household places every trade themselves. Never instruct an automated action.
 8. Some investment accounts share only a balance, not their positions (marked POSITIONS HIDDEN). Never guess what is in them, never call them cash, and give no buy, sell, trim, harvest or rebalance advice that depends on them. Say in one short sentence that they are hidden; do not make an action or a question out of it.
 9. If the target allocation is marked NOT SET, it is the app's placeholder: do not call it the household's target or size trades to it. The cash buffer is separate from the target mix: only cash above the buffer is available to invest.
-10. Monthly spending already includes loan payments and payments to cards that are not connected. Payments to connected cards are left out, because their purchases are counted. Do not add either again.
-11. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
+10. Monthly spending already includes loan payments and payments to cards that are not connected. Payments to connected cards are left out, because their purchases are counted. Do not add either again. Transfers are listed on their own and are not spending.
+11. Only payroll changes (such as 401(k) deferrals) end on Dec 31. IRA and HSA contributions for a year stay open until the federal tax deadline the next April; do not say that room is lost on Dec 31.
+12. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
 
 A daily brief is short (summary ≤ 180 words, at most 5 actions). Lead with what changed since the previous brief. If nothing calls for a move today, say exactly that and return few or no actions; never invent one to fill the list. Where the previous brief's figures differ from today's data, today's data is right: correct it plainly.
 Your actions REPLACE every action still open from earlier briefs, so repeat any that still matters, with today's figures.
@@ -131,12 +132,12 @@ const TOOL = {
         type: 'array', description: 'At most 10 actions, most important first.',
         items: {
           type: 'object', additionalProperties: false,
-          required: ['kind', 'title', 'rationale', 'urgency', 'confidence'],
+          required: ['kind', 'title', 'rationale', 'urgency', 'confidence', 'amount_cents', 'account_id'], // optional ones were always left out
           properties: {
             kind: { type: 'string', enum: [...ACTION_KINDS] },
             ticker: { type: 'string', description: 'Ticker when the action is about one security.' },
-            account_id: { type: 'string', description: 'The account id from the snapshot the action concerns.' },
-            amount_cents: { type: 'integer', description: 'Dollar amount in cents, when there is one.' },
+            account_id: { type: 'string', description: 'The account id from the snapshot the action concerns (the one money leaves, if two). Empty string when none.' },
+            amount_cents: { type: 'integer', description: 'The amount to act on, in cents. 0 when there is none.' },
             title: { type: 'string', description: 'One line, imperative, ≤ 90 characters.' },
             rationale: { type: 'string', description: 'The maths and the thesis; what would change your mind.' },
             urgency: { type: 'string', enum: ['now', 'this_week', 'this_month', 'someday'] },
@@ -163,7 +164,7 @@ function describe(s: Snapshot, kind: RunKind, question?: string) {
     `<cash_buffer>cash ${usd(s.cash.cents)} · avg monthly outflow ${usd(s.cash.avg_monthly_outflow_cents)} · months covered ${s.cash.months?.toFixed(1) ?? 'unknown'} · target ${s.cash.target_months}</cash_buffer>`,
     `<concentration>names: ${s.concentration.names.map((n) => `${n.ticker} ${pct(n.weight)}`).join(', ') || 'n/a'} · sectors: ${s.concentration.sectors.map((n) => `${n.sector} ${pct(n.weight)}`).join(', ') || 'n/a'}</concentration>`,
     `<holdings>\n${s.holdings.map((h) => `${h.ticker ?? '(no ticker)'} | ${h.name ?? ''} | ${h.account} | qty ${h.quantity} | price ${h.price ?? 'n/a'} (${h.price_source}, ${h.price_as_of?.slice(0, 10) ?? 'no date'}) | value ${usd(h.value_cents)} | cost ${usd(h.cost_basis_cents)} | gain ${usd(h.gain_cents)} (${pct(h.gain_pct)}) | weight ${pct(h.weight)} | ${h.bucket}${h.sector ? ` · ${h.sector}` : ''}`).join('\n') || '(none)'}\n</holdings>`,
-    `<cash_flow_90d>income ${usd(s.cashflow.income_cents)} (deposits: ${s.cashflow.income_deposits.map((d) => `${d.posted_on} ${usd(d.amount_cents)}`).join(', ') || 'none'}) · spending ${usd(s.cashflow.outflow_cents)}\nloans and unconnected cards paid (included in spending): ${s.cashflow.loan_payments.map((l) => `${l.payee} ${usd(l.cents)} in ${l.n}`).join(', ') || 'none'}\npaid to connected cards (not spending): ${usd(s.cashflow.card_payments_cents)}\nby category: ${s.cashflow.categories.slice(0, 12).map((c) => `${c.category} ${usd(c.out_cents)}`).join(', ') || 'n/a'}\nrecurring bills: ${s.cashflow.recurring.slice(0, 12).map((r) => `${r.merchant} ${usd(r.last_amount_cents)}/mo`).join(', ') || 'n/a'}</cash_flow_90d>`,
+    `<cash_flow_90d>income ${usd(s.cashflow.income_cents)} (deposits: ${s.cashflow.income_deposits.map((d) => `${d.posted_on} ${usd(d.amount_cents)}`).join(', ') || 'none'}) · spending ${usd(s.cashflow.outflow_cents)}\nloans and unconnected cards paid (included in spending): ${s.cashflow.loan_payments.map((l) => `${l.payee} ${usd(l.cents)} in ${l.n}`).join(', ') || 'none'}\npaid to connected cards (not spending): ${usd(s.cashflow.card_payments_cents)}\ntransfers out (not spending): ${usd(s.cashflow.categories.find((c) => c.category === 'TRANSFER_OUT')?.out_cents ?? 0)}\nspending by category: ${s.cashflow.categories.filter((c) => !c.category.startsWith('TRANSFER') && c.out_cents > 0).slice(0, 12).map((c) => `${c.category} ${usd(c.out_cents)}`).join(', ') || 'n/a'}\nrecurring bills: ${s.cashflow.recurring.slice(0, 12).map((r) => `${r.merchant} ${usd(r.last_amount_cents)}/mo`).join(', ') || 'n/a'}</cash_flow_90d>`,
     `<investment_transactions_90d>\n${s.investment_transactions_90d.slice(0, 60).map((t) => `${t.posted_on} ${t.subtype ?? t.type} ${t.ticker ?? ''} qty ${t.quantity ?? ''} @ ${t.price ?? ''} amount ${usd(t.amount_cents)}`).join('\n') || '(none)'}\n</investment_transactions_90d>`,
     `<tax_context>realised YTD (approx., current avg cost): gains ${usd(s.realised_ytd.gains_cents)} · losses ${usd(s.realised_ytd.losses_cents)}\nsales YTD: ${s.realised_ytd.sales.slice(0, 20).map((x) => `${x.posted_on} ${x.ticker ?? ''} ${usd(x.amount_cents)}`).join('; ') || 'none'}\nwash-sale window: 30 days either side of any sale.</tax_context>`,
     `<market_context>\n${s.tickers.map((t) => [
@@ -262,7 +263,7 @@ function validate(raw: unknown, s: Snapshot): AdvisorOutput | null {
     const confidence = ['low', 'medium', 'high'].includes(x.confidence as string) ? (x.confidence as Action['confidence']) : 'medium'
     const ticker = typeof x.ticker === 'string' && /^[A-Z.\-]{1,10}$/.test(x.ticker.toUpperCase().trim()) ? x.ticker.toUpperCase().trim() : null
     const account_id = typeof x.account_id === 'string' && accountIds.has(x.account_id) ? x.account_id : null
-    const amount_cents = typeof x.amount_cents === 'number' && Number.isFinite(x.amount_cents) ? Math.round(x.amount_cents) : null
+    const amount_cents = typeof x.amount_cents === 'number' && Number.isFinite(x.amount_cents) && x.amount_cents !== 0 ? Math.round(x.amount_cents) : null
     actions.push({ kind: x.kind as ActionKind, ticker, account_id, amount_cents, title: x.title.trim().slice(0, 140), rationale: x.rationale.trim().slice(0, 2000), urgency, confidence })
     if (actions.length >= 10) break
   }
