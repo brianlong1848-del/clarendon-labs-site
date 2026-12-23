@@ -7,11 +7,11 @@ import { HouseholdTabs, Pill, card, usd, ago, useHousehold, post, input, Empty }
 // Mark done / Dismiss, the Ask box, and "What it looked at" (the snapshot).
 // Advice only — the household places every trade themselves.
 
-type Run = { id: string; kind: 'weekly' | 'on_demand' | 'question'; question: string | null; output_md: string; output: { summary_md?: string; answer_md?: string; risks?: string[]; questions_for_you?: string[] } | null; model: string; input_tokens: number | null; output_tokens: number | null; created_at: string }
-type Action = { id: string; run_id: string; kind: string; ticker: string | null; account_id: string | null; amount_cents: number | null; title: string; rationale: string; urgency: string | null; confidence: string | null; status: 'open' | 'done' | 'dismissed'; decided_at: string | null; run: { created_at: string; kind: string } | null }
+type Run = { id: string; kind: 'daily' | 'weekly' | 'on_demand' | 'question'; question: string | null; output_md: string; output: { summary_md?: string; answer_md?: string; risks?: string[]; questions_for_you?: string[] } | null; model: string; input_tokens: number | null; output_tokens: number | null; created_at: string }
+type Action = { id: string; run_id: string; kind: string; ticker: string | null; account_id: string | null; amount_cents: number | null; title: string; rationale: string; urgency: string | null; confidence: string | null; status: 'open' | 'done' | 'dismissed' | 'superseded'; decided_at: string | null; run: { created_at: string; kind: string } | null }
 type Data = { runs: Run[]; actions: Action[]; configured: boolean; model: string }
 
-const KIND_LABEL: Record<string, string> = { weekly: 'Weekly brief', on_demand: 'Brief', question: 'Question' }
+const KIND_LABEL: Record<string, string> = { daily: 'Daily brief', weekly: 'Weekly brief', on_demand: 'Brief', question: 'Question' }
 const URGENCY: Record<string, { label: string; tone: 'loss' | 'amber' | 'neutral' | 'teal' }> = { now: { label: 'now', tone: 'loss' }, this_week: { label: 'this week', tone: 'amber' }, this_month: { label: 'this month', tone: 'neutral' }, someday: { label: 'someday', tone: 'neutral' } }
 
 /** Tiny markdown: headings, bullets, bold, paragraphs. Enough for the brief. */
@@ -65,7 +65,7 @@ export default function HouseholdAdvisor() {
   const ActionCard = ({ a, dim }: { a: Action; dim?: boolean }) => (
     <div data-card style={{ ...card, padding: '14px 16px', borderRadius: 12, opacity: dim ? 0.7 : 1, display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Pill tone={a.status === 'done' ? 'teal' : a.status === 'dismissed' ? 'neutral' : URGENCY[a.urgency ?? 'this_month']?.tone ?? 'neutral'}>{a.status === 'open' ? URGENCY[a.urgency ?? 'this_month']?.label ?? a.urgency : a.status}</Pill>
+        <Pill tone={a.status === 'done' ? 'teal' : a.status === 'dismissed' ? 'neutral' : URGENCY[a.urgency ?? 'this_month']?.tone ?? 'neutral'}>{a.status === 'open' ? URGENCY[a.urgency ?? 'this_month']?.label ?? a.urgency : a.status === 'superseded' ? 'replaced' : a.status}</Pill>
         <Pill>{a.kind.replace('_', ' ')}</Pill>
         {a.ticker && <a href={`/household/holdings`} style={{ fontFamily: C.mono, fontSize: 12.5, color: C.teal, textDecoration: 'none' }}>{a.ticker}</a>}
         {a.amount_cents != null && <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{usd(a.amount_cents)}</span>}
@@ -103,7 +103,7 @@ export default function HouseholdAdvisor() {
       </div>
 
       {d && d.runs.length === 0 && (
-        <Empty title="No brief yet">Press &ldquo;Brief me now&rdquo; for the first one. The weekly brief then runs on the schedule in Settings (Monday 07:00 Central by default).</Empty>
+        <Empty title="No brief yet">Press &ldquo;Brief me now&rdquo; for the first one. After that one is written every weekday around 7 AM Central; change that in Settings.</Empty>
       )}
 
       {run && (
@@ -129,7 +129,7 @@ export default function HouseholdAdvisor() {
             {actions.filter((a) => a.status === 'open').map((a) => <ActionCard key={a.id} a={a} />)}
             {actions.filter((a) => a.status === 'open').length === 0 && <div style={{ fontSize: 13.5, color: C.soft }}>Nothing open from this brief.</div>}
             {actions.some((a) => a.status !== 'open') && (
-              <button style={{ ...btn('ghost'), justifySelf: 'start' }} onClick={() => setShowDecided((v) => !v)}>{showDecided ? 'Hide' : 'Show'} {actions.filter((a) => a.status !== 'open').length} decided</button>
+              <button style={{ ...btn('ghost'), justifySelf: 'start' }} onClick={() => setShowDecided((v) => !v)}>{showDecided ? 'Hide' : 'Show'} {actions.filter((a) => a.status !== 'open').length} decided or replaced</button>
             )}
             {showDecided && actions.filter((a) => a.status !== 'open').map((a) => <ActionCard key={a.id} a={a} dim />)}
 

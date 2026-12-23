@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { studioDb } from '@/lib/money/studioDb'
+import { buildPicture } from '@/lib/household/portfolio'
 import { syncHousehold } from '@/lib/money/plaidInvestments'
 
 // Vercel Cron, daily after the US market close (vercel.json: 03:00 UTC =
@@ -19,6 +20,8 @@ export async function GET(request: Request) {
   try {
     const results = await syncHousehold(db)
     for (const r of results) console.log(`[household] cron ${r.institution ?? r.itemId}: tx ${r.transactions?.error ?? `+${r.transactions?.added ?? 0}`} · inv ${r.investments?.error ?? `${r.investments?.holdings ?? 0} holdings`}`)
+    // buildPicture writes today's net-worth snapshot, so the day-over-day figures don't depend on someone opening the page.
+    await buildPicture(db).catch((e) => console.error('[household] snapshot', e))
     const failed = results.filter((r) => r.transactions?.error || (r.investments?.error && r.investments.error !== 'pending')).length
     return NextResponse.json({ items: results.length, failed, results })
   } catch (e) {

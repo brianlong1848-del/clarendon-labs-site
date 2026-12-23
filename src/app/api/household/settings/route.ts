@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { DEFAULT_SCHEDULE } from '@/lib/household/schedule'
 import { consoleAuthed } from '@/lib/console'
 import { supabaseServer } from '@/lib/supabase/server'
 import { studioDb } from '@/lib/money/studioDb'
@@ -24,8 +25,9 @@ export async function GET() {
   const sb = await supabaseServer()
   const [{ data, error }, members] = await Promise.all([sb.from('household_settings').select('key,value,updated_at,updated_by'), sb.rpc('studio_members_status')])
   if (error) return bad(error.message, 500)
-  const settings: Record<string, unknown> = { target_allocation: DEFAULT_TARGET, cash_buffer_months: 6, goals: [], risk_note: '', tax_bracket_note: '', advisor_schedule: { weekday: 1, hour_ct: 7 }, watchlist: [], asset_class_overrides: {} }
+  const settings: Record<string, unknown> = { target_allocation: DEFAULT_TARGET, cash_buffer_months: 6, goals: [], risk_note: '', tax_bracket_note: '', advisor_schedule: DEFAULT_SCHEDULE, watchlist: [], asset_class_overrides: {} }
   for (const r of data ?? []) settings[r.key] = r.value
+  settings.advisor_schedule = { ...DEFAULT_SCHEDULE, ...(settings.advisor_schedule as object) }
   const db = studioDb()
   return NextResponse.json({
     settings, fmp: db ? await fmpStatus(db) : null,
@@ -58,7 +60,7 @@ function validate(key: string, v: unknown): { ok: true; value: unknown } | { ok:
       const o = (v ?? {}) as Record<string, unknown>
       const weekday = Number(o.weekday), hour_ct = Number(o.hour_ct)
       if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 || !Number.isInteger(hour_ct) || hour_ct < 0 || hour_ct > 23) return { ok: false, error: 'Schedule needs a weekday (0–6) and an hour (0–23, Central).' }
-      return { ok: true, value: { weekday, hour_ct } }
+      return { ok: true, value: { cadence: o.cadence === 'weekly' ? 'weekly' : 'weekday', weekday, hour_ct } }
     }
     case 'watchlist': {
       if (!Array.isArray(v)) return { ok: false, error: 'Watchlist must be a list of tickers.' }
