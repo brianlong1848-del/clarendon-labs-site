@@ -12,6 +12,7 @@ import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { rest } from '@/lib/publish/store'
 import { tiktokAdvertiserId, tiktokCached, tiktokCall, tiktokToken } from '@/lib/analytics/tiktok'
 import { KID_APPS, adAccountId, metaConfigured, metaGet, type Promotion } from './meta'
+import { metaInstalls } from './metaInstalls'
 
 export type CountryAdSpend = {
   /** ISO-3166 alpha-2, lower case ("us", "gb"). */
@@ -72,8 +73,7 @@ async function metaByCountry(from: string, to: string): Promise<Hit[]> {
       if (!/^[a-z]{2}$/.test(country)) continue
       const id = String(r.campaign_id ?? '')
       const app = appOf(id, String(r.campaign_name ?? ''))
-      const actions = (r.actions as { action_type?: string; value?: unknown }[] | undefined) ?? []
-      const installs = app && KID_APPS.has(app) ? 0 : actions.filter((a) => ['mobile_app_install', 'app_install', 'omni_app_install'].includes(a.action_type ?? '')).reduce((t, a) => t + n(a.value), 0)
+      const installs = app && KID_APPS.has(app) ? 0 : metaInstalls(r.actions as Parameters<typeof metaInstalls>[0])
       out.push({ platform: 'meta', app, campaign_id: id, country, spend_cents: Math.round(n(r.spend) * 100), installs, impressions: n(r.impressions), clicks: n(r.clicks) })
     }
     after = body.paging?.next ? body.paging.cursors?.after : undefined
