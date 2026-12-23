@@ -31,6 +31,7 @@ import { tiktokCall, tiktokCached, tiktokToken } from '@/lib/analytics/tiktok'
 import { appleAdsCall, appleAdsConfigured, appleAdsOrgIds } from '@/lib/money/appleAds'
 import { toUsd } from '@/lib/money/fx'
 import { KID_APPS, adAccountId, metaConfigured, metaGet } from './meta'
+import { metaInstalls } from './metaInstalls'
 import { regionSlug } from './regionMatch'
 
 export type RegionDay = {
@@ -140,8 +141,6 @@ export async function tiktokRegionDays(app: string, advertiserId: string, start:
 
 // ── Meta ─────────────────────────────────────────────────────────────────────
 
-const INSTALL_ACTIONS = ['mobile_app_install', 'app_install', 'omni_app_install']
-
 /** `appOf` maps a campaign id to its app (the ad-spend sync already knows). */
 export async function metaRegionDays(start: string, end: string, appOf: (campaignId: string) => string | null): Promise<RegionPull> {
   if (!metaConfigured()) return { error: 'META_ACCESS_TOKEN is not set' }
@@ -177,8 +176,7 @@ export async function metaRegionDays(start: string, end: string, appOf: (campaig
       const b = base(r)
       if (!b.spend_cents && !b.impressions) continue
       const kid = !!b.app_slug && KID_APPS.has(b.app_slug)
-      const actions = (r.actions as { action_type?: string; value?: unknown }[] | undefined) ?? []
-      const installs = kid ? 0 : actions.filter((a) => INSTALL_ACTIONS.includes(a.action_type ?? '')).reduce((t, a) => t + n(a.value), 0)
+      const installs = kid ? 0 : metaInstalls(r.actions as Parameters<typeof metaInstalls>[0])
       const country = cc(r.country)
       delivered.set(b.campaign_id, (delivered.get(b.campaign_id) ?? new Set()).add(country))
       rows.push({ ...b, country, region_code: '', region_name: null, installs })

@@ -25,6 +25,7 @@ import { rest } from '@/lib/publish/store'
 import type { AudiencePreset } from './presets'
 import { STORE_APPS, downloadLink } from './store'
 import { metaSetStatus } from './control'
+import { metaInstalls } from './metaInstalls'
 
 const G = 'https://graph.facebook.com/v22.0'  // v22+: Instagram ads use instagram_user_id
 const token = () => process.env.META_ACCESS_TOKEN
@@ -518,7 +519,7 @@ export async function metaCampaignDays(start: string | 'lifetime', end: string):
         rows.push({
           platform: 'meta', advertiser_id: adAccountId(), campaign_id: String(r.campaign_id), campaign_name: r.campaign_name ?? null,
           day: r.date_start, spend_cents: Math.round(Number(r.spend ?? 0) * 100), impressions: Number(r.impressions ?? 0), clicks: Number(r.clicks ?? 0),
-          installs: kid ? 0 : sum(r.actions, ['mobile_app_install', 'app_install', 'omni_app_install']),
+          installs: kid ? 0 : metaInstalls(r.actions),
           conversions: 0,
           purchase_value_cents: kid ? 0 : Math.round(sum(r.action_values, ['app_custom_event.fb_mobile_purchase', 'omni_purchase']) * 100),
           currency: r.account_currency ?? 'USD', app_slug: app,
