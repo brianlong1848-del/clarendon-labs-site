@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { AdminShell, C, Label, TILE, btn } from '@/components/AdminNav'
-import { HouseholdTabs, Pill, card, usd, pct, ago, moneyColor, useHousehold, Empty } from '@/components/household/shared'
+import { HouseholdTabs, Pill, card, usd, pct, ago, moneyColor, useHousehold, Empty, Md } from '@/components/household/shared'
 import type { Picture, Bucket } from '@/lib/household/portfolio'
 
 // Household → Overview: net worth with its deltas, allocation vs target, the
@@ -144,7 +144,7 @@ export default function HouseholdOverview() {
               <div style={{ marginTop: 10 }}><Link href="/household/advisor" style={{ ...btn('mint'), display: 'inline-block', textDecoration: 'none' }}>Brief me now</Link></div>
             </div>
           ) : (<>
-            <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: C.ink, whiteSpace: 'pre-wrap' }}>{d.brief.summary}</p>
+            <Md text={d.brief.summary} />
             {d.brief.actions.length > 0 && (
               <div style={{ display: 'grid', gap: 6 }}>
                 {d.brief.actions.map((a) => (

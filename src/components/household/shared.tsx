@@ -114,3 +114,18 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
     </div>
   )
 }
+
+/** Tiny markdown: headings, bullets, bold, paragraphs. Enough for the brief. */
+export function Md({ text }: { text: string }) {
+  const blocks = text.split(/\n{2,}/)
+  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((p, i) => (p.startsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : <span key={i}>{p}</span>))
+  return (
+    <div style={{ fontSize: 14.5, lineHeight: 1.6, color: C.ink }}>
+      {blocks.map((b, i) => {
+        if (/^#{1,3}\s/.test(b)) return <h3 key={i} style={{ fontSize: 15, fontWeight: 700, margin: '14px 0 4px', letterSpacing: '-.01em' }}>{b.replace(/^#+\s*/, '')}</h3>
+        if (/^(-|\d+\.)\s/m.test(b)) return <ul key={i} style={{ margin: '4px 0', paddingLeft: 20 }}>{b.split('\n').filter(Boolean).map((l, j) => <li key={j} style={{ margin: '2px 0' }}>{inline(l.replace(/^(-|\d+\.)\s*/, ''))}</li>)}</ul>
+        return <p key={i} style={{ margin: '6px 0' }}>{inline(b)}</p>
+      })}
+    </div>
+  )
+}
