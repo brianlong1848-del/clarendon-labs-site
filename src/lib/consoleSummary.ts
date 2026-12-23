@@ -14,7 +14,8 @@ import { fetchAppStoreCached, fetchReviews } from './analytics/appstore'
 import { fetchPlayCached, playConfigured } from './analytics/googleplay'
 import { combineAllTime, websiteAllTime, type AllTime } from './analytics/allTime'
 import { PLAY_PACKAGE_IDS } from './ads/store'
-import { campaignsFor, type CampaignRow } from './ads/campaigns'
+import { campaignsFor, rangeDates, type CampaignRow } from './ads/campaigns'
+import { attachLifetime, spendForService } from './ads/lifetimeRead'
 import { analyze, type Action } from './ads/insights'
 import { enrichActions } from './ads/enrich'
 import { rest } from './publish/store'
@@ -89,7 +90,7 @@ export async function consoleCards(): Promise<{ cards: ConsoleCard[]; summary: C
   const campaignsP = timed('campaigns', campaignsFor('all', '7d').catch(() => ({ campaigns: [] as CampaignRow[], errors: [] as string[], timings: {} as Record<string, number> })))
   // Recommendations use the SAME window as /analytics and the Studio app (30 days),
   // so the console and each app page always give the same advice. Spend stays 7d.
-  const actionRowsP = timed('campaigns30', campaignsFor('all', '30d').catch(() => ({ campaigns: [] as CampaignRow[], errors: [] as string[], timings: {} as Record<string, number> })))
+  const actionRowsP = timed('campaigns30', campaignsFor('all', '30d').then(async (r) => { await attachLifetime(r.campaigns, rangeDates('30d'), spendForService); return r }).catch(() => ({ campaigns: [] as CampaignRow[], errors: [] as string[], timings: {} as Record<string, number> })))
   const websiteP = timed('website', websiteAllTime())
   const cards = await Promise.all(allApps().map(async (def): Promise<ConsoleCard> => {
     const conn = connected.find((c) => c.id === def.id)

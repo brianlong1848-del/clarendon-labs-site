@@ -4,8 +4,9 @@ import { sourceFrom, withAdContext } from '@/lib/ads/changeLog'
 import { supabaseServer } from '@/lib/supabase/server'
 import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { rest } from '@/lib/publish/store'
-import { campaignsFor, RANGES, type MediaFields, type Range } from '@/lib/ads/campaigns'
+import { campaignsFor, rangeDates, RANGES, type MediaFields, type Range } from '@/lib/ads/campaigns'
 import { analyze, type MoneyFacts } from '@/lib/ads/insights'
+import { attachLifetime, spendForSession } from '@/lib/ads/lifetimeRead'
 import { cachedNarrative, chicagoDay, latestNarrative, narrativeConfigured } from '@/lib/ads/narrative'
 import { campaignLabel } from '@/lib/ads/labels'
 import { adsState } from '@/lib/ads/strategy'
@@ -38,11 +39,13 @@ export async function GET(req: Request) {
   const cachedOnly = u.searchParams.get('narrative') === 'cached' && !fresh
   if (app !== 'all' && !PUBLISH_APPS.some((a) => a.id === app)) return NextResponse.json({ error: 'Unknown app.' }, { status: 400 })
 
+  const sb = await supabaseServer()
   const [{ campaigns, errors }, money, promotions] = await Promise.all([
     campaignsFor(app, range, fresh),
-    adsReportForSession(await supabaseServer(), range === '7d' ? 7 : range === '90d' ? 90 : 30).catch(() => null),
+    adsReportForSession(sb, range === '7d' ? 7 : range === '90d' ? 90 : 30).catch(() => null),
     rest<Pick<Promotion, 'campaign_id' | 'network' | 'goal' | 'audience' | 'daily_budget_cents' | 'start_at' | 'end_at' | 'post_id' | 'remote_id'>[]>('studio_promotions?campaign_id=not.is.null&select=campaign_id,network,goal,audience,daily_budget_cents,start_at,end_at,post_id,remote_id').catch(() => []),
   ])
+  await attachLifetime(campaigns, rangeDates(range), spendForSession(sb))
   const facts = new Map<string, MoneyFacts>()
   for (const c of money?.campaigns ?? []) facts.set(`${c.platform}:${c.campaign_id}`, { installs: c.installs || undefined, cpi_cents: c.cpi_cents ?? undefined, est_roas: c.est_roas ?? undefined, platform_roas: c.platform_roas ?? undefined })
   const analysis = analyze(campaigns, facts, range)

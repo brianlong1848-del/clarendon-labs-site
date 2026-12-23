@@ -13,12 +13,14 @@ import { appName } from '@/lib/ads/labels'
 // Campaigns row. Reads /api/ads/insights; one Claude write-up a day, app and
 // range — Regenerate asks for a new one.
 
-export type Verdict = 'too_early' | 'not_delivering' | 'winning' | 'ok' | 'needs_work'
+export type Verdict = 'too_early' | 'not_delivering' | 'winning' | 'ok' | 'needs_work' | 'finished'
 export type Stage = 'hook' | 'hold' | 'click' | 'cost' | 'install' | 'fatigue'
 export type Insight = {
   verdict: Verdict; reason: string; weakest?: Stage; objective_kind: 'views' | 'traffic' | 'installs'
   grades: Partial<Record<Stage, 'good' | 'ok' | 'poor'>>
   metrics: { spend_cents: number; impressions?: number; hook_rate?: number; hold_rate?: number; ctr?: number; cpc_cents?: number; cpm_cents?: number; cost_per_view15_cents?: number; follows_per_dollar?: number; frequency?: number; installs?: number; cpi_cents?: number; est_roas?: number; trend?: { ctr_change?: number; frequency_change?: number; days: number; fatigue: boolean } }
+  /** Finished campaigns: the whole run's figures (metrics stays the window's). */
+  whole_run?: Insight['metrics']
 }
 export type InsightAction = {
   id: string; kind: 'pause' | 'resume' | 'raise_budget' | 'lower_budget' | 'duplicate_as_traffic' | 'reuse_angle' | 'widen_audience' | 'open_in_manager' | 'creative' | 'wait' | 'leave_off' | 'delete_campaign'
@@ -49,12 +51,13 @@ export const VERDICT: Record<Verdict, { text: string; color: string; bg: string 
   needs_work: { text: 'Needs work', color: C.loss, bg: '#FBEDE6' },
   too_early: { text: 'Too early', color: C.soft, bg: C.card2 },
   not_delivering: { text: 'Not delivering', color: C.amber, bg: '#FBF0DD' },
+  finished: { text: 'Finished', color: C.ink2, bg: C.card2 },
 }
 const STAGE: Record<Stage, string> = { hook: 'hook', hold: 'hold', click: 'click', cost: 'cost', install: 'install', fatigue: 'fatigue' }
 
 export function VerdictPill({ insight, size = 11.5 }: { insight?: Insight; size?: number }) {
   if (!insight) return null
-  const v = VERDICT[insight.verdict]
+  const v = VERDICT[insight.verdict] ?? VERDICT.ok   // a verdict newer than this page
   const showStage = !!insight.weakest && (insight.verdict === 'needs_work' || insight.verdict === 'ok')
   const tip = `${v.text}${showStage ? ` · weakest: ${STAGE[insight.weakest!]}` : ''} — ${insight.reason}`
   return <span title={tip} aria-label={tip} style={{ fontSize: size, fontWeight: 800, color: v.color, background: v.bg, borderRadius: 99, padding: '2px 9px', whiteSpace: 'nowrap', cursor: 'help' }}>{v.text}{showStage ? <span style={{ fontWeight: 600, opacity: 0.8 }}> · {STAGE[insight.weakest!]}</span> : null}</span>
@@ -64,7 +67,7 @@ export function VerdictPill({ insight, size = 11.5 }: { insight?: Insight; size?
 export function WhyNext({ insight, narrative }: { insight?: Insight; narrative?: { why: string; try_next: string } }) {
   const [open, setOpen] = useState(false)
   if (!insight) return null
-  const m = insight.metrics
+  const m = insight.whole_run ?? insight.metrics
   const usd = (c?: number) => c == null ? '—' : `$${(c / 100).toFixed(2)}`
   const rate = (v?: number) => v == null ? '—' : `${Math.round(v * 100)}%`
   const stages: [string, string | undefined, string | undefined][] = [

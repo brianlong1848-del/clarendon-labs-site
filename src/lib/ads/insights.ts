@@ -9,14 +9,22 @@
 // It also lists the concrete actions worth taking this week, ranked. The
 // narrative (./narrative.ts) only puts words around these numbers; it never
 // changes a verdict. Nothing here spends money or calls a platform.
+//
+// A row's own figures cover a window; `lifetime` is the whole run, absent when
+// unknown (./lifetime.ts). "Not delivering" and "Delete" are claims about the
+// whole run, so they need it; a finished campaign is judged on it.
 
 import type { CampaignAd, CampaignRow, Range } from './campaigns'
-import { adsState, strategyFor } from './strategy'
-import { appName, campaignLabel } from './labels'
-export { ENDED_QUIET_DAYS, scheduleEnded } from './ended'
+// .ts on purpose: node:test loads this file as it is.
+import { adsState, strategyFor } from './strategy.ts'
+import { appName, campaignLabel } from './labels.ts'
+import { dayRange } from './weekly.ts'
+export { ENDED_QUIET_DAYS, scheduleEnded } from './ended.ts'
 
 export type Stage = 'hook' | 'hold' | 'click' | 'cost' | 'install' | 'fatigue'
 export type Verdict = 'too_early' | 'not_delivering' | 'winning' | 'ok' | 'needs_work'
+  /** Over, and it did run: judged on the whole run. */
+  | 'finished'
 export type Grade = 'good' | 'ok' | 'poor'
 export type ObjectiveKind = 'views' | 'traffic' | 'installs'
 
@@ -45,7 +53,10 @@ export type Insight = {
   weakest?: Stage
   objective_kind: ObjectiveKind
   grades: Partial<Record<Stage, Grade>>
+  /** The window's figures, whatever the verdict (the analytics page adds them up). */
   metrics: Metrics
+  /** Finished campaigns: the whole run's figures, which `grades` and `reason` are about. */
+  whole_run?: Metrics & { first_day?: string; last_day?: string }
 }
 
 export type ActionKind = 'pause' | 'resume' | 'raise_budget' | 'lower_budget' | 'duplicate_as_traffic' | 'reuse_angle' | 'widen_audience' | 'open_in_manager' | 'creative' | 'wait'
@@ -122,7 +133,7 @@ export const STALLED = { min_age_hours: 24, max_impressions: 100 }
 export const FATIGUE = { ctr_drop: 0.30, days: 3, min_spend_cents: 500 }
 
 export const STAGE_LABEL: Record<Stage, string> = { hook: 'Hook', hold: 'Hold', click: 'Click', cost: 'Cost', install: 'Install', fatigue: 'Fatigue' }
-export const VERDICT_LABEL: Record<Verdict, string> = { too_early: 'Too early', not_delivering: 'Not delivering', winning: 'Winning', ok: 'OK', needs_work: 'Needs work' }
+export const VERDICT_LABEL: Record<Verdict, string> = { too_early: 'Too early', not_delivering: 'Not delivering', winning: 'Winning', ok: 'OK', needs_work: 'Needs work', finished: 'Finished' }
 
 // ── Live status ─────────────────────────────────────────────────────────────
 
@@ -154,12 +165,27 @@ export function liveHours(r: Pick<CampaignRow, 'created' | 'started'>, now = Dat
   if (!since.length) return undefined
   return (now - Math.max(...since)) / 3600000
 }
-/** Active for a day or more and still under 100 impressions: the audience is too narrow or the bid can't win. */
-export function stalledHours(r: Pick<CampaignRow, 'status' | 'ads' | 'created' | 'started' | 'impressions'>, now = Date.now()): number | undefined {
+/** Active for a day or more and still under 100 impressions in its whole run: the audience is too narrow or the bid can't win. Unknown whole run → not claimed. */
+export function stalledHours(r: Pick<CampaignRow, 'status' | 'ads' | 'created' | 'started' | 'lifetime'>, now = Date.now()): number | undefined {
   if (liveStatus(r) !== 'running') return undefined
   const hours = liveHours(r, now)
   if (hours == null || hours < STALLED.min_age_hours) return undefined
-  return (r.impressions ?? 0) < STALLED.max_impressions ? hours : undefined
+  const shown = r.lifetime?.impressions
+  return shown != null && shown < STALLED.max_impressions ? hours : undefined
+}
+/**
+ * Over, and it did spend: the platform says ended / rejected, or it is paused,
+ * out of money or still switched on but had nothing in the whole window.
+ * One waiting on its start date or on review isn't over. `weekEnd` is the weekly
+ * report's Sunday: a campaign paused during that week is over too, and one that
+ * spent after that Sunday isn't over yet as far as that week goes.
+ */
+export function isFinished(r: Pick<CampaignRow, 'status' | 'ads' | 'lifetime' | 'spend_cents' | 'impressions'>, weekEnd?: string): boolean {
+  if (!r.lifetime?.spend_cents) return false
+  if (weekEnd && (r.lifetime.last_day ?? '') > weekEnd) return false
+  const s = liveStatus(r)
+  if (s === 'ended' || s === 'rejected' || (s === 'paused' && !!weekEnd)) return true
+  return s !== 'scheduled' && s !== 'in_review' && !r.spend_cents && !r.impressions
 }
 
 export function objectiveKind(objective?: string): ObjectiveKind {
@@ -246,7 +272,7 @@ const PLATFORM_NAME = { tiktok: 'TikTok', meta: 'Meta' }
 
 type Medians = Partial<Record<keyof Metrics, number>>
 
-function judge(m: Metrics, platform: 'tiktok' | 'meta', kind: ObjectiveKind, med: Medians, status?: string, stalled?: number): Insight {
+function judge(m: Metrics, platform: 'tiktok' | 'meta', kind: ObjectiveKind, med: Medians, status?: string, stalled?: number, life?: CampaignRow['lifetime']): Insight {
   const bench = BENCH[platform]
   const trend = m.trend
   const grades: Partial<Record<Stage, Grade>> = {}
@@ -272,11 +298,18 @@ function judge(m: Metrics, platform: 'tiktok' | 'meta', kind: ObjectiveKind, med
   if (stalled != null) {
     const age = stalled >= 48 ? `${Math.floor(stalled / 24)} days` : `${Math.floor(stalled)} hours`
     return { verdict: 'not_delivering', objective_kind: kind, grades, metrics: m,
-      reason: `Not delivering: ${PLATFORM_NAME[platform]} says it's running, it's been live ${age}, and it has ${(m.impressions ?? 0).toLocaleString('en-US')} impressions${m.spend_cents ? ` on ${usd(m.spend_cents)}` : ' and no spend'} — the audience is too narrow or the bid isn't winning auctions.` }
+      reason: `Not delivering: ${PLATFORM_NAME[platform]} says it's running, it's been live ${age}, and it has ${(life?.impressions ?? m.impressions ?? 0).toLocaleString('en-US')} impressions${life?.spend_cents ? ` on ${usd(life.spend_cents)}` : ' and no spend'} — the audience is too narrow or the bid isn't winning auctions.` }
   }
   if (m.spend_cents < TOO_EARLY.spend_cents || (m.impressions ?? 0) < TOO_EARLY.impressions) {
-    return { verdict: 'too_early', objective_kind: kind, grades, metrics: m,
-      reason: `Too early to judge: ${usd(m.spend_cents)} spent and ${(m.impressions ?? 0).toLocaleString('en-US')} impressions so far (it needs ${usd(TOO_EARLY.spend_cents)} and ${TOO_EARLY.impressions.toLocaleString('en-US')}).` }
+    const needs = `(it needs ${usd(TOO_EARLY.spend_cents)} and ${TOO_EARLY.impressions.toLocaleString('en-US')})`
+    const figures = (spend: number, impressions?: number) => `${usd(spend)} spent${impressions != null ? ` and ${impressions.toLocaleString('en-US')} impressions` : ''}`
+    const quiet = !m.spend_cents && !m.impressions
+    // "So far" is about the whole run, so it takes the whole run's figures; without them, only the window is described.
+    const reason = life && life.spend_cents === m.spend_cents ? `Too early to judge: ${figures(life.spend_cents, life.impressions)} so far ${needs}.`
+      : life ? `Too little in this window to judge: ${quiet ? 'nothing ran' : figures(m.spend_cents, m.impressions)} ${needs}. Whole run: ${figures(life.spend_cents, life.impressions)}.`
+      : quiet ? 'Nothing recorded in this window, and its whole-run figures aren’t available, so there is nothing to judge it on.'
+      : `Too little in this window to judge: ${figures(m.spend_cents, m.impressions)} ${needs}. Its whole-run figures aren’t available.`
+    return { verdict: 'too_early', objective_kind: kind, grades, metrics: m, reason }
   }
   const primaryAll = primaryStages(kind, platform, installsJudged)
   const primary = primaryAll.filter((s) => grades[s])
@@ -314,6 +347,25 @@ function judge(m: Metrics, platform: 'tiktok' | 'meta', kind: ObjectiveKind, med
   return { verdict, reason, weakest, objective_kind: kind, grades, metrics: m }
 }
 
+// ── Finished campaigns ──────────────────────────────────────────────────────
+
+/** The verdict for a campaign that is over: the same grades, on the whole run instead of the window. */
+function judgeFinished(r: CampaignRow, window: Metrics, kind: ObjectiveKind, med: Medians): Insight {
+  const life = r.lifetime!
+  // The whole run fits in the window: keep the window's finer figures (hook, hold, frequency).
+  const same = life.spend_cents === r.spend_cents && life.impressions === r.impressions
+  const figures = same ? metricsOf(r, r.platform) : metricsOf({ spend_cents: life.spend_cents, impressions: life.impressions, clicks: life.clicks } as CampaignRow, r.platform)
+  const installs = life.installs || undefined
+  const whole: Metrics = { ...figures, installs, cpi_cents: installs ? Math.round(life.spend_cents / installs) : undefined }
+  const j = judge(whole, r.platform, kind, med, undefined, undefined, life)
+  const dates = life.first_day && life.last_day ? ` ran ${dayRange(life.first_day, life.last_day)} and` : ''
+  const count = (v: number | undefined, word: string) => (v ? `, ${v.toLocaleString('en-US')} ${word}` : '')
+  const on = liveStatus(r) === 'running' ? ' It’s still switched on, though nothing has run in this window.' : ''
+  const judged = j.verdict === 'too_early' ? 'Too small a run to judge.' : `Over the whole run: ${j.reason}`
+  return { ...j, verdict: 'finished', metrics: window, whole_run: { ...whole, first_day: life.first_day, last_day: life.last_day },
+    reason: `Finished:${dates} spent ${usd(life.spend_cents)}${count(life.impressions, 'impressions')}${count(life.clicks, 'clicks')}${installs ? `, ${installs} installs at ${usd(whole.cpi_cents)} each` : ''}.${on} ${judged}` }
+}
+
 // ── Public entry ────────────────────────────────────────────────────────────
 
 export type Analysis = {
@@ -324,7 +376,7 @@ export type Analysis = {
   actions: Action[]
 }
 
-export function analyze(rows: CampaignRow[], money: Map<string, MoneyFacts> = new Map(), range: Range = '30d'): Analysis {
+export function analyze(rows: CampaignRow[], money: Map<string, MoneyFacts> = new Map(), range: Range = '30d', opts: { weekEnd?: string; actionsFor?: (key: string) => boolean } = {}): Analysis {
   const base = rows.map((r) => ({ r, m: { ...metricsOf(r, r.platform, money.get(`${r.platform}:${r.campaign_id}`)), trend: trendOf(r.daily) } as Metrics, kind: objectiveKind(r.objective) }))
   // Our own medians per platform, over campaigns past the too-early line.
   const med: Record<'tiktok' | 'meta', Medians> = { tiktok: {}, meta: {} }
@@ -340,14 +392,17 @@ export function analyze(rows: CampaignRow[], money: Map<string, MoneyFacts> = ne
   const actions: Action[] = []
   for (const { r, m, kind } of base) {
     const key = `${r.platform}:${r.campaign_id}`
-    const insight = judge(m, r.platform, kind, med[r.platform], liveStatus(r), stalledHours(r))
+    const finished = isFinished(r, opts.weekEnd)
+    const insight = finished ? judgeFinished(r, m, kind, med[r.platform]) : judge(m, r.platform, kind, med[r.platform], liveStatus(r), stalledHours(r), r.lifetime)
     insight.sibling = siblingOf(r, rows)
     campaigns[key] = insight
     for (const a of r.ads) {
       const am: Metrics = { ...metricsOf(adAsRow(a), r.platform), trend: undefined }
-      ads[`${key}:${a.ad_id}`] = judge(am, r.platform, kind, med[r.platform], a.status)
+      const ad = judge(am, r.platform, kind, med[r.platform], a.status)
+      // Per-ad figures only cover the window, so an ad of a finished campaign takes the campaign's verdict and says so.
+      ads[`${key}:${a.ad_id}`] = finished && ad.verdict === 'too_early' ? { ...ad, verdict: 'finished', reason: 'The campaign is over. Whole-run figures are kept per campaign, not per ad.' } : ad
     }
-    actions.push(...(adsState(r.app_id) === 'paused' ? pausedActionsFor(r, insight) : actionsFor(r, insight, range)))
+    if (!opts.actionsFor || opts.actionsFor(key)) actions.push(...(adsState(r.app_id) === 'paused' ? pausedActionsFor(r, insight) : actionsFor(r, insight, range)))
   }
   actions.sort((a, b) => b.score - a.score)
   // One Pause per app per week, unless a second campaign is clearly wasting money.
@@ -401,6 +456,7 @@ function spendingNow(r: CampaignRow): boolean {
   if (s !== 'running' && s !== 'unknown') return false
   if (!r.daily.length) return r.spend_cents > 0
   const since = dayKey(new Date(Date.now() - 2 * 86400000))
+  if (r.lifetime?.last_day && r.lifetime.last_day >= since) return true   // the weekly report's own days stop on Sunday
   return r.daily.some((d) => d.day >= since && d.spend_cents > 0)
 }
 /** Meta's Ads Manager URL for the campaign's ad sets (the campaign row links to the campaigns view). */
@@ -420,7 +476,7 @@ function actionsFor(r: CampaignRow, i: Insight, range: Range): Action[] {
   const live = spendingNow(r)
   // Over: the platform says ended / rejected, or it spent and then stopped on its own (an ad group past its schedule).
   // A campaign that never spent isn't over — it's stuck (not_delivering), and gets its action below.
-  const ended = status === 'ended' || status === 'rejected' || (!live && r.spend_cents > 0 && r.daily.length > 0 && status !== 'paused' && status !== 'scheduled' && status !== 'in_review')
+  const ended = i.verdict === 'finished' || status === 'ended' || status === 'rejected' || (!live && r.spend_cents > 0 && r.daily.length > 0 && status !== 'paused' && status !== 'scheduled' && status !== 'in_review')
   if (ended) return out   // nothing to do on a campaign that's over
   const stake = stakeCents(r)
   const score = (kind: ActionKind) => stake / 100 + KIND_BONUS[kind]
@@ -498,7 +554,7 @@ function actionsFor(r: CampaignRow, i: Insight, range: Range): Action[] {
 // Revenue strategy (2026-11-12): no restart, widen, raise or duplicate while
 // the app's gate hasn't passed. Every campaign gets at most one of:
 //   pause            — something is still spending (it shouldn't be)
-//   delete_campaign  — zero impressions for more than 7 days: dead weight
+//   delete_campaign  — zero impressions in its whole run, more than 7 days old: dead weight
 //   reuse_angle      — the creative earned attention: post it organically
 //   leave_off        — the rest: nothing to fix while ads are off
 /** Zero impressions and live (or unknown age) for more than this many days = dead. */
@@ -527,14 +583,15 @@ function pausedActionsFor(r: CampaignRow, i: Insight): Action[] {
   }
   const hours = liveHours(r)
   const days = hours == null ? undefined : Math.floor(hours / 24)
-  const dead = (r.impressions ?? 0) === 0 && status !== 'ended' && (days == null || days > DEAD_DAYS)
+  // Known to have never delivered. An unknown whole run is not a zero: this button can't be undone.
+  const dead = r.lifetime?.impressions === 0 && !r.lifetime.spend_cents && status !== 'ended' && (days == null || days > DEAD_DAYS)
   if (dead) {
     return [{ ...base, id: id('delete_campaign'), kind: 'delete_campaign', title: `Delete ${label}`, score: KIND_BONUS.delete_campaign,
       button: 'Delete campaign',
       confirm: `Delete "${label}" on ${r.platform === 'tiktok' ? 'TikTok' : 'Meta'}? It never delivered, so nothing is lost; its (zero) history stays in reports. This can’t be undone.`,
       detail: `Zero impressions${days != null ? ` in ${days} days` : ''} — it never delivered and holds nothing worth keeping. Delete it (or leave it paused) so it can’t switch back on by accident.` }]
   }
-  const m = i.metrics
+  const m = i.whole_run ?? i.metrics
   const earned = i.verdict === 'winning' || i.grades.hook === 'good' || i.grades.hold === 'good' || i.grades.click === 'good'
   const hasPost = r.ads.some((a) => a.item_id) || !!r.thumbnail_url || !!r.video_url || !!r.promotion_id
   if (earned && hasPost && (m.impressions ?? 0) >= 1000) {
@@ -544,7 +601,7 @@ function pausedActionsFor(r: CampaignRow, i: Insight): Action[] {
     return [{ ...base, id: id('reuse_angle'), kind: 'reuse_angle', title: `Reuse ${label} organically`, button: 'Open in Post', score: KIND_BONUS.reuse_angle + Math.min(10, (m.impressions ?? 0) / 2000),
       detail: `${why} The creative still earned attention: ${proof}. Post the same cut organically for ${app} (no spend) and keep it for the relaunch.` }]
   }
-  if (status === 'ended') return []
+  if (status === 'ended' || i.verdict === 'finished') return []
   if ((m.impressions ?? 0) === 0 && !r.spend_cents) return []
   return [{ ...base, id: id('leave_off'), kind: 'leave_off', title: `Leave ${label} off`, score: KIND_BONUS.leave_off + Math.min(5, r.spend_cents / 2000),
     detail: `${why} Nothing to fix while it’s off. What it showed: ${i.reason.replace(/\s*\((Paused|Ended)\.\)$/, '')}` }]
