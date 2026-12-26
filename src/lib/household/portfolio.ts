@@ -7,6 +7,7 @@
 // through the service-role client (the routes have already checked the member).
 
 import type { StudioDb } from '@/lib/money/studioDb'
+import { dropDuplicateAccounts } from './accounts'
 import { PAIR_DAYS, summarizeCashflow, type CashRow } from './cashflow'
 import { chicagoDay, fmpStatus, getSetting, heldTickers, quotesFor, refreshQuotes, type Quote } from './marketData'
 
@@ -83,7 +84,13 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   const target: Record<Bucket, number> = { ...DEFAULT_TARGET, ...((settings.target_allocation as Partial<Record<Bucket, number>> | undefined) ?? {}) }
   const targetMonths = Number(settings.cash_buffer_months ?? 6) || 6
 
-  const holdingsRaw = hold.ok ? hold.data : []
+  // An account linked through two connections is one account: count it, and its positions, once.
+  const heldRows = new Map<string, number>()
+  for (const h of hold.ok ? hold.data : []) heldRows.set(h.account_id, (heldRows.get(h.account_id) ?? 0) + 1)
+  const accountRows = dropDuplicateAccounts(accts.data, (id) => heldRows.get(id) ?? 0)
+  const dropped = new Set(accts.data.map((a) => a.id))
+  for (const a of accountRows) dropped.delete(a.id)
+  const holdingsRaw = (hold.ok ? hold.data : []).filter((h) => !dropped.has(h.account_id))
   const secIds = Array.from(new Set(holdingsRaw.map((h) => h.security_id)))
   const secs = secIds.length ? await db.select<Security[]>('securities', `select=id,ticker,name,type,cusip,is_cash_equivalent,close_price,close_price_as_of&id=in.(${secIds.map(encodeURIComponent).join(',')})`) : { ok: true as const, data: [] as Security[] }
   const secById = new Map((secs.ok ? secs.data : []).map((s) => [s.id, s]))
@@ -98,7 +105,7 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   const profileBy = new Map<string, { sector?: string; country?: string; isEtf?: boolean; isFund?: boolean }>()
   for (const r of prof.ok ? prof.data : []) { const p = r.value?.data?.[0]; if (p) profileBy.set(r.key.slice('profile:symbol='.length), p) }
 
-  const acctBy = new Map(accts.data.map((a) => [a.id, a]))
+  const acctBy = new Map(accountRows.map((a) => [a.id, a]))
   const holdings: HoldingRow[] = holdingsRaw.map((h) => {
     const s = secById.get(h.security_id) ?? { id: h.security_id, ticker: null, name: null, type: null, cusip: null, is_cash_equivalent: false, close_price: null, close_price_as_of: null }
     const a = acctBy.get(h.account_id)
@@ -124,7 +131,7 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   // Account values: brokerages = their holdings when we have any, else the balance.
   const heldBy = new Map<string, { value: number; n: number }>()
   for (const h of holdings) { const x = heldBy.get(h.account_id) ?? { value: 0, n: 0 }; x.value += h.value_cents; x.n++; heldBy.set(h.account_id, x) }
-  const accounts: AccountRow[] = accts.data.map((a) => {
+  const accounts: AccountRow[] = accountRows.map((a) => {
     const hb = heldBy.get(a.id)
     const bal = Number(a.balance_current_cents ?? 0)
     return { ...a, value_cents: a.is_liability ? bal : hb?.n ? hb.value : bal, holdings_count: hb?.n ?? 0 }
