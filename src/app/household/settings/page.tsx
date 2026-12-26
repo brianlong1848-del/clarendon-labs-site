@@ -3,13 +3,14 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { AdminShell, C, Label, btn } from '@/components/AdminNav'
 import { HouseholdTabs, Pill, card, usd, ago, useHousehold, post, input } from '@/components/household/shared'
+import type { Goal } from '@/lib/household/goal'
 import type { Bucket } from '@/lib/household/portfolio'
 import type { AdvisorSchedule } from '@/lib/household/schedule'
 
 // Household → Settings: connect an account (by type), target allocation, cash
 // buffer, goals, notes, FMP status, advisor schedule, members.
 
-type Settings = { target_allocation: Record<Bucket, number>; cash_buffer_months: number; goals: { name: string; target_cents: number; by: string | null }[]; risk_note: string; tax_bracket_note: string; advisor_schedule: AdvisorSchedule; watchlist: string[]; asset_class_overrides: Record<string, Bucket> }
+type Settings = { target_allocation: Record<Bucket, number>; cash_buffer_months: number; goals: Goal[]; risk_note: string; tax_bracket_note: string; advisor_schedule: AdvisorSchedule; watchlist: string[]; asset_class_overrides: Record<string, Bucket> }
 type Data = { settings: Settings; fmp: { configured: boolean; callsToday: number; cap: number; lastError: string | null; lastCallAt: string | null; marketOpen: boolean } | null; members: { email: string; display_name: string | null }[]; advisorModel: string; plaidSandbox: boolean }
 type Item = { id: string; institution: string | null; status: string; last_synced_at: string | null; last_error: string | null; products: string[]; accounts: { id: string; name: string | null; mask: string | null; account_type: string | null }[] }
 
@@ -184,6 +185,10 @@ export default function HouseholdSettings() {
                 <input style={input} type="number" placeholder="$" value={g.target_cents ? g.target_cents / 100 : ''} onChange={(e) => { const goals = [...draft.goals]; goals[i] = { ...g, target_cents: Math.round(Number(e.target.value) * 100) }; setDraft({ ...draft, goals }) }} />
                 <input style={input} type="month" value={g.by ?? ''} onChange={(e) => { const goals = [...draft.goals]; goals[i] = { ...g, by: e.target.value || null }; setDraft({ ...draft, goals }) }} />
                 <button style={{ ...btn('ghost'), padding: '8px 10px' }} onClick={() => setDraft({ ...draft, goals: draft.goals.filter((_, j) => j !== i) })}>Remove</button>
+                <label style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: C.ink2 }}>
+                  <input type="checkbox" checked={g.measure === 'investments'} onChange={(e) => { const goals = [...draft.goals]; goals[i] = { ...g, measure: e.target.checked ? 'investments' : null }; setDraft({ ...draft, goals }) }} />
+                  Track it against the investment accounts
+                </label>
               </div>
             ))}
             <div style={{ display: 'flex', gap: 8 }}>
