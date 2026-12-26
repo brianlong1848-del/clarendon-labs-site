@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 // Household settings — one row per key, both members edit (RLS). Keys:
 //   target_allocation   { equity_us, equity_intl, bonds, cash, other }  percentages, sum 100
 //   cash_buffer_months  number (1–24)
-//   goals               [{ name, target_cents, by }]
+//   goals               [{ name, target_cents, by, measure }]  measure 'investments' = tracked against the investment accounts
 //   risk_note, tax_bracket_note   free text
 //   advisor_schedule    { weekday: 0–6 (1 = Monday), hour_ct: 0–23 }
 //   watchlist           ["VTI", …]
@@ -51,7 +51,7 @@ function validate(key: string, v: unknown): { ok: true; value: unknown } | { ok:
     case 'cash_buffer_months': { const n = Number(v); return Number.isFinite(n) && n >= 1 && n <= 24 ? { ok: true, value: Math.round(n * 2) / 2 } : { ok: false, error: 'Cash buffer is 1–24 months.' } }
     case 'goals': {
       if (!Array.isArray(v)) return { ok: false, error: 'Goals must be a list.' }
-      const out = v.slice(0, 20).map((g: Record<string, unknown>) => ({ name: String(g?.name ?? '').slice(0, 80), target_cents: Math.max(0, Math.round(Number(g?.target_cents ?? 0))), by: typeof g?.by === 'string' && /^\d{4}-\d{2}(-\d{2})?$/.test(g.by) ? g.by : null }))
+      const out = v.slice(0, 20).map((g: Record<string, unknown>) => ({ name: String(g?.name ?? '').slice(0, 80), target_cents: Math.max(0, Math.round(Number(g?.target_cents ?? 0))), by: typeof g?.by === 'string' && /^\d{4}-\d{2}(-\d{2})?$/.test(g.by) ? g.by : null, measure: g?.measure === 'investments' ? 'investments' : null }))
       if (out.some((g) => !g.name)) return { ok: false, error: 'Every goal needs a name.' }
       return { ok: true, value: out }
     }

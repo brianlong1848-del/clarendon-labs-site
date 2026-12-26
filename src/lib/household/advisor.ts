@@ -11,12 +11,14 @@
 // Usage is tagged metadata.user_id = 'household' so the LLC can split the bill.
 
 import type { StudioDb } from '@/lib/money/studioDb'
+import { ADVISOR_MODEL, advisorConfigured, askWithTool } from './claude'
+import { goalPlans, type GoalPlan } from './goal'
+import { describeGoal, latestIdeas, type Idea } from './ideas'
 import { getSetting, marketOpenNow, quotesFor, tickerContext, type TickerContext } from './marketData'
 import { buildPicture, cashflowByCategory, isUnseen, BUCKET_LABEL, type Picture } from './portfolio'
 import { dueKind, type AdvisorSchedule } from './schedule'
 
-export const ADVISOR_MODEL = () => process.env.HOUSEHOLD_ADVISOR_MODEL || 'claude-sonnet-5-5'
-export const advisorConfigured = () => !!process.env.ANTHROPIC_API_KEY
+export { ADVISOR_MODEL, advisorConfigured }
 
 export const ACTION_KINDS = ['move_cash', 'rebalance', 'buy', 'sell', 'trim', 'harvest', 'hold', 'pay_down', 'review'] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
@@ -42,6 +44,8 @@ export type Snapshot = {
   realised_ytd: { gains_cents: number; losses_cents: number; sales: { posted_on: string; ticker: string | null; amount_cents: number }[] }
   tickers: TickerContext[]
   watchlist: { ticker: string; price: number | null; change_pct: number | null; as_of: string | null }[]
+  goal_plans: GoalPlan[]
+  ideas: { created_at: string; ideas: Idea[] } | null
   previous_brief: { created_at: string; summary: string } | null
   settings: { target_allocation: unknown; cash_buffer_months: unknown; goals: unknown; risk_note: unknown; tax_bracket_note: unknown }
   done_recently: { title: string; kind: string; decided_at: string | null; status: string }[]
@@ -52,13 +56,14 @@ export async function buildSnapshot(db: StudioDb): Promise<Snapshot> {
   const picture = await buildPicture(db, { refreshQuotes: true })
   const since90 = new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10)
   const yearStart = `${new Date().getFullYear()}-01-01`
-  const [cashflow, invTx, sales, decided, openActs, prev] = await Promise.all([
+  const [cashflow, invTx, sales, decided, openActs, prev, ideas] = await Promise.all([
     cashflowByCategory(db, 90),
     db.select<{ posted_on: string; type: string; subtype: string | null; quantity: number | null; price: number | null; amount_cents: number; security: { ticker: string | null } | null }[]>('investment_transactions', `select=posted_on,type,subtype,quantity,price,amount_cents,security:securities(ticker)&posted_on=gte.${since90}&order=posted_on.desc&limit=200`),
     db.select<{ posted_on: string; amount_cents: number; quantity: number | null; price: number | null; security: { ticker: string | null } | null; security_id: string | null }[]>('investment_transactions', `select=posted_on,amount_cents,quantity,price,security_id,security:securities(ticker)&type=eq.sell&posted_on=gte.${yearStart}&order=posted_on.desc&limit=200`),
     db.select<{ title: string; kind: string; decided_at: string | null; status: string }[]>('advisor_actions', `select=title,kind,decided_at,status&status=in.(done,dismissed)&decided_at=gte.${since90}&order=decided_at.desc&limit=30`),
     db.select<{ id: string; title: string; kind: string; ticker: string | null; run: { created_at: string } | null }[]>('advisor_actions', 'select=id,title,kind,ticker,run:advisor_runs(created_at)&status=eq.open&order=run(created_at).desc&limit=20'),
-    db.select<{ created_at: string; output: { summary_md?: string } | null }[]>('advisor_runs', 'select=created_at,output&kind=neq.question&order=created_at.desc&limit=1'),
+    db.select<{ created_at: string; output: { summary_md?: string } | null }[]>('advisor_runs', 'select=created_at,output&kind=not.in.(question,ideas)&order=created_at.desc&limit=1'),
+    latestIdeas(db),
   ])
   // Realised gains this year: proceeds of each sale vs the position's average cost at the time is not available from Plaid,
   // so we approximate with the current average cost basis per share for the same security (labelled as such in the prompt).
@@ -88,6 +93,9 @@ export async function buildSnapshot(db: StudioDb): Promise<Snapshot> {
     realised_ytd: { gains_cents: Math.round(gains), losses_cents: Math.round(losses), sales: saleRows.slice(0, 40) },
     tickers: ctx,
     watchlist: watch.map((t) => ({ ticker: t, price: watchQuotes[t]?.price ?? null, change_pct: watchQuotes[t]?.change_pct ?? null, as_of: watchQuotes[t]?.as_of ?? null })),
+    goal_plans: goalPlans(s.goals, picture.netWorth.investments_cents),
+    // Two weeks on, the prices behind them are too old to act on.
+    ideas: ideas && Date.now() - Date.parse(ideas.created_at) < 14 * 86400_000 ? { created_at: ideas.created_at, ideas: ideas.output.ideas } : null,
     previous_brief: prev.ok && prev.data[0]?.output?.summary_md ? { created_at: prev.data[0].created_at, summary: prev.data[0].output.summary_md } : null,
     settings: { target_allocation: s.target_allocation ?? null, cash_buffer_months: s.cash_buffer_months ?? 6, goals: s.goals ?? [], risk_note: s.risk_note ?? '', tax_bracket_note: s.tax_bracket_note ?? '' },
     done_recently: decided.ok ? decided.data : [],
@@ -110,7 +118,9 @@ Rules, in priority order:
 9. If the target allocation is marked NOT SET, it is the app's placeholder: do not call it the household's target or size trades to it. The cash buffer is separate from the target mix: only cash above the buffer is available to invest.
 10. Monthly spending already includes loan payments and payments to cards that are not connected. Payments to connected cards are left out, because their purchases are counted. Do not add either again. Transfers are listed on their own and are not spending.
 11. Only payroll changes (such as 401(k) deferrals) end on Dec 31. IRA and HSA contributions for a year stay open until the federal tax deadline the next April; do not say that room is lost on Dec 31.
-12. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
+12. A goal under <goal_maths> is measured by what the investment accounts are worth, so money added counts as well as growth. Use the figures given. Never suggest more risk, borrowing, options or a smaller cash buffer to reach it. If growth alone would need more than about 10% a year, say plainly that most of it has to come from adding money, and give the monthly amount.
+13. A buy may name only a security they hold, one on the watchlist, one under <ideas>, or one asked about. Treat <ideas> as candidates, not decisions, and mention one only when rule 1 leaves cash for it.
+14. Write the summary in plain, direct English for two smart non-professionals: short paragraphs, no jargon without a gloss, numbers in dollars.
 
 A daily brief is short (summary ≤ 180 words, at most 5 actions). Lead with what changed since the previous brief. If nothing calls for a move today, say exactly that and return few or no actions; never invent one to fill the list. Where the previous brief's figures differ from today's data, today's data is right: correct it plainly.
 Your actions REPLACE every action still open from earlier briefs, so repeat any that still matters, with today's figures.
@@ -174,6 +184,8 @@ function describe(s: Snapshot, kind: RunKind, question?: string) {
       t.dividends?.length ? `  dividends: ${t.dividends.map((d) => `${d.date} ${d.dividend}`).join(', ')}` : '',
       t.news?.length ? `  news: ${t.news.map((n) => `"${n.title}" (${n.site}, ${n.publishedDate?.slice(0, 10)})`).join('; ')}` : '  news: not available on this data plan',
     ].filter(Boolean).join('\n')).join('\n') || '(no tickers)'}\n</market_context>`,
+    s.goal_plans.length ? `<goal_maths>\n${s.goal_plans.map(describeGoal).join('\n')}\n</goal_maths>` : '',
+    s.ideas?.ideas.length ? `<ideas found="${s.ideas.created_at.slice(0, 10)}">\n${s.ideas.ideas.map((i) => `${i.ticker} ${i.name} (${i.type}) up to ${usd(i.amount_cents)}: ${i.thesis}`).join('\n')}\n</ideas>` : '',
     s.watchlist.length ? `<watchlist note="not held">\n${s.watchlist.map((w) => `${w.ticker} ${w.price ?? 'no price on this data plan'}${w.change_pct != null ? ` (${pct(w.change_pct)})` : ''}${w.as_of ? ` as of ${w.as_of.slice(0, 10)}` : ''}`).join('\n')}\n</watchlist>` : '',
     `<already_decided_90d>\n${s.done_recently.map((d) => `${d.status.toUpperCase()} ${d.decided_at?.slice(0, 10) ?? ''}: ${d.title} [${d.kind}]`).join('\n') || '(nothing yet)'}\n</already_decided_90d>`,
     `<still_open_from_earlier_runs>\n${s.open_actions.map((o) => `${o.created.slice(0, 10)}: ${o.title} [${o.kind}${o.ticker ? ` ${o.ticker}` : ''}]`).join('\n') || '(none)'}\n</still_open_from_earlier_runs>`,
@@ -186,50 +198,21 @@ function describe(s: Snapshot, kind: RunKind, question?: string) {
 export type RunResult = { id: string; output: AdvisorOutput; model: string; input_tokens: number | null; output_tokens: number | null }
 
 export async function runAdvisor(db: StudioDb, kind: RunKind, opts: { question?: string; requestedBy?: string | null } = {}): Promise<RunResult> {
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) throw new Error('The advisor isn’t set up yet (ANTHROPIC_API_KEY is not set).')
+  if (!advisorConfigured()) throw new Error('The advisor isn’t set up yet (ANTHROPIC_API_KEY is not set).')
   const question = opts.question?.trim().slice(0, 1000) || undefined
   if (kind === 'question' && !question) throw new Error('Ask a question first.')
   const snapshot = await buildSnapshot(db)
   if (!snapshot.accounts.length) throw new Error('Nothing to look at yet — connect an account first.')
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(120_000),
-    // Same shape as the ad-insights narrative: raw Messages API (no SDK in this
-    // project). Forced tool_choice is rejected on the current Sonnet, so the
-    // prompt names the tool and strict: true keeps the arguments schema-valid;
-    // a safety decline is re-run on Anthropic's default fallback model.
-    headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: ADVISOR_MODEL(), max_tokens: 8000, system: SYSTEM,
-      metadata: { user_id: 'household' },
-      fallbacks: 'default',
-      tools: [TOOL], tool_choice: { type: 'auto' },
-      messages: [{ role: 'user', content: [{ type: 'text', text: describe(snapshot, kind, question) }] }],
-    }),
-  })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(`Claude couldn’t write the brief: ${body?.error?.message ?? `HTTP ${res.status}`}`)
-  if (body.stop_reason === 'refusal') throw new Error('Claude declined to write the brief.')
-  const blocks = (body.content ?? []) as { type: string; input?: Record<string, unknown>; text?: string }[]
-  let raw: unknown = blocks.find((c) => c.type === 'tool_use')?.input
-  if (!raw) {
-    // Rarely the model answers in text; take the JSON object if there is one.
-    const plain = blocks.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n')
-    const json = plain.match(/\{[\s\S]*\}/)?.[0]
-    try { raw = json ? JSON.parse(json) : undefined } catch { raw = undefined }
-  }
+  const { raw, model, fellBack, input_tokens, output_tokens } = await askWithTool(SYSTEM, TOOL, describe(snapshot, kind, question), 'the brief')
   const output = validate(raw, snapshot)
   if (!output) throw new Error('Claude didn’t return a usable brief.')
-  const fellBack = Array.isArray(body.usage?.iterations) && body.usage.iterations.some((e: { type?: string }) => e?.type === 'fallback_message')
 
   const md = [output.answer_md ? `## Answer\n\n${output.answer_md}` : '', output.summary_md,
     output.actions.length ? `## Actions\n\n${output.actions.map((a) => `- **${a.title}** (${a.kind}, ${a.urgency}, ${a.confidence} confidence)${a.amount_cents != null ? ` — ${usd(a.amount_cents)}` : ''}\n  ${a.rationale}`).join('\n')}` : '',
     output.risks.length ? `## Risks\n\n${output.risks.map((r) => `- ${r}`).join('\n')}` : '',
     output.questions_for_you.length ? `## Questions for you\n\n${output.questions_for_you.map((q) => `- ${q}`).join('\n')}` : ''].filter(Boolean).join('\n\n')
 
-  const model = String(body.model ?? ADVISOR_MODEL())
-  const input_tokens = body.usage?.input_tokens ?? null, output_tokens = body.usage?.output_tokens ?? null
   const ins = await db.insert<{ id: string }[]>('advisor_runs', [{ owner_id: db.owner, requested_by: opts.requestedBy ?? null, kind, question: question ?? null, input_snapshot: snapshot, output, output_md: md, model, input_tokens, output_tokens }])
   if (!ins.ok || !ins.data?.[0]?.id) throw new Error(`Brief written but couldn’t be saved: ${ins.ok ? 'no id returned' : ins.error}`)
   const runId = ins.data[0].id
