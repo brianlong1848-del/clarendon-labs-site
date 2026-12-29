@@ -125,7 +125,7 @@ test('a platform that could not be read, or an unknown whole run, is not reporte
   const now = Date.parse('2026-12-21T13:00:00Z')
   const text = renderWeek(planWeek([], week, new Map(), new Map(), now), null, ['TikTok (YulePick): timeout'])
   assert.doesNotMatch(text, /No TikTok or Meta ads ran/)
-  assert.match(text, /not every ad platform could be read/)
+  assert.match(text, /\nNo TikTok or Meta ads show up this week, but not every ad platform could be read/)
   const unknown = planWeek([{ ...rowFor(week, 'running'), lifetime: undefined }], week, new Map(), new Map(), now)
   assert.deepEqual([unknown.stuck.length, unknown.wrapUps.length, unknown.analysis.actions.filter((a) => a.kind === 'delete_campaign').length], [0, 0, 0])
 })

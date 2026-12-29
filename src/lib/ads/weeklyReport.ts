@@ -52,7 +52,7 @@ export function renderWeek(p: WeekPlan, narrative: Narrative | null, errors: str
   const lines = [`${weekHeading(week)} written by clarendon.dev (FEAT-CLA-023)`, '']
   if (p.story) lines.push(narrative?.summary || '_No Claude write-up this week (rules engine only)._')
   // A platform that didn't answer may have run something: don't state its silence as a fact.
-  else lines.push(errors.length ? 'No install ads show up this week, but not every ad platform could be read, so this may be incomplete (see the data notes).' : 'No TikTok or Meta ads ran this week.')
+  else lines.push(errors.length ? 'No TikTok or Meta ads show up this week, but not every ad platform could be read, so this may be incomplete (see the data notes).' : 'No TikTok or Meta ads ran this week.')
   lines.push('')
 
   const byId = new Map((narrative?.campaigns ?? []).map((c) => [c.campaign_id, c]))
