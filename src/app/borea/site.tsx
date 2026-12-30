@@ -35,9 +35,8 @@ const Badge = ({ c }: { c: Copy }) => (
   <a className="badge" href={APP_STORE_URL} aria-label={c.get}><img src={c.badge} alt="" width={156} height={52} /></a>
 )
 
-function Day({ c }: { c: Copy }) {
-  const [step, setStep] = useState(-1)
-  const [pick, setPick] = useState(0)
+/** The calories orb and its three glasses, at one moment of the example day. */
+function Stage({ c, step, pick }: { c: Copy; step: number; pick: number }) {
   const now = dayAt(step, pick)
   const state: OrbState = {
     lit: now.lit, hem: 0.13, energy: now.energy, voice: 0, swirl: -1,
@@ -52,13 +51,56 @@ function Day({ c }: { c: Copy }) {
     opened.current = true
   }, [key, scene])
 
+  const names = [c.glass.protein, c.glass.carbs, c.glass.fat]
+  return (
+    <div className="stage-col">
+      <div className="stage" ref={host}>
+        <canvas ref={canvas} aria-hidden="true" />
+        <div className="orb" data-orb>
+          <p className="orb-n"><b><Count value={TARGET[0] - now.eaten[0]} locale={c.locale} /></b><span>{c.glass.left}</span></p>
+        </div>
+        <ul className="glasses">
+          {names.map((n, i) => (
+            <li key={n} className={`m${i}`}>
+              <div className="glass" data-glass={i} style={{ '--f': shares(now.eaten)[i] } as CSSProperties}>
+                <b><Count value={TARGET[i + 1] - now.eaten[i + 1]} locale={c.locale} /><i>g</i></b>
+              </div>
+              <strong>{n}</strong>
+              <span>{now.eaten[i + 1]} {c.glass.of} {TARGET[i + 1]} g</span>
+            </li>
+          ))}
+        </ul>
+        <p className="example">{c.glass.example}</p>
+      </div>
+    </div>
+  )
+}
+
+const JUMP = ['#photos', '#balance', '#health']
+
+const Hero = ({ c }: { c: Copy }) => (
+  <section className="day first">
+    <header className="hero">
+      <h1>{c.hero.h1}</h1>
+      <p className="lead">{c.hero.p}</p>
+      <div className="acts"><Badge c={c} /><a href="#coach">{c.hero.coach}</a></div>
+      <p className="fine">{c.hero.note}</p>
+    </header>
+    <Stage c={c} step={-1} pick={0} />
+    <ul className="jump">{c.hero.jump.map((t, i) => <li key={t}><a href={JUMP[i]}>{t}</a></li>)}</ul>
+  </section>
+)
+
+function Day({ c }: { c: Copy }) {
+  const [step, setStep] = useState(0)
+  const [pick, setPick] = useState(0)
   const steps = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const read = () => {
       const els = steps.current?.children
       if (!els) return
       const line = innerHeight * (innerWidth < 900 ? 0.66 : 0.62)
-      let s = -1
+      let s = 0
       for (let i = 0; i < els.length; i++) if (els[i].getBoundingClientRect().top < line) s = i
       setStep(s)
     }
@@ -68,38 +110,10 @@ function Day({ c }: { c: Copy }) {
     return () => { removeEventListener('scroll', read); removeEventListener('resize', read) }
   }, [])
 
-  const names = [c.glass.protein, c.glass.carbs, c.glass.fat]
   return (
-    <section className="day">
-      <header className="hero">
-        <h1>{c.hero.h1}</h1>
-        <p className="lead">{c.hero.p}</p>
-        <div className="acts"><Badge c={c} /><a href="#coach">{c.hero.coach}</a></div>
-        <p className="fine">{c.hero.note}</p>
-      </header>
-
-      <div className="stage-col">
-        <div className="stage" ref={host}>
-          <canvas ref={canvas} aria-hidden="true" />
-          <div className="orb" data-orb>
-            <p className="orb-n"><b><Count value={TARGET[0] - now.eaten[0]} locale={c.locale} /></b><span>{c.glass.left}</span></p>
-          </div>
-          <ul className="glasses">
-            {names.map((n, i) => (
-              <li key={n} className={`m${i}`}>
-                <div className="glass" data-glass={i} style={{ '--f': shares(now.eaten)[i] } as CSSProperties}>
-                  <b><Count value={TARGET[i + 1] - now.eaten[i + 1]} locale={c.locale} /><i>g</i></b>
-                </div>
-                <strong>{n}</strong>
-                <span>{now.eaten[i + 1]} {c.glass.of} {TARGET[i + 1]} g</span>
-              </li>
-            ))}
-          </ul>
-          <p className="example">{c.glass.example}</p>
-        </div>
-      </div>
-
-      <div className="steps" id="day" ref={steps}>
+    <section className="day" id="day">
+      <Stage c={c} step={step} pick={pick} />
+      <div className="steps" ref={steps}>
         {c.day.steps.map((s, i) => (
           <article key={s.time} className="step">
             <p className="time">{s.time}</p>
@@ -113,7 +127,7 @@ function Day({ c }: { c: Copy }) {
             <p>{s.p}</p>
           </article>
         ))}
-        <article className="step">
+        <article className="step" id="balance">
           <p className="time">{c.day.balance.time}</p>
           <h2>{c.day.balance.h}</h2>
           <p>{c.day.balance.p}</p>
@@ -367,23 +381,25 @@ export default function BoreaSite({ c }: { c: Copy }) {
       <nav className="top" aria-label={c.nav.menu}>
         <a className="mark" href="#"><img src="/icons/borea.png" alt="" width={36} height={36} />Borea</a>
         <div>
-          <a href="#day">{c.nav.day}</a>
           <a href="#coach">{c.nav.coach}</a>
-          <a href="#plan">{c.nav.plan}</a>
           <a href="#photos">{c.nav.photos}</a>
+          <a href="#day">{c.nav.day}</a>
           <a href="#health">{c.nav.health}</a>
           <a href="#pricing">{c.nav.pricing}</a>
+          <a href="#plan">{c.nav.plan}</a>
           <a className="lang" href={c.otherLang.href} hrefLang={c.otherLang.hreflang} lang={c.otherLang.hreflang} aria-label={c.otherLang.name}>{c.otherLang.label}</a>
         </div>
       </nav>
 
+      {/* Strongest feature first. The plan is kept for last on purpose: the page ends on
+          your own finish date and the coach's voice, then the download. */}
       <main>
-        <Day c={c} />
+        <Hero c={c} />
         <Coach c={c} />
-        <Plan c={c} />
         <Photos c={c} />
-        <Scan c={c} />
+        <Day c={c} />
         <Health c={c} />
+        <Scan c={c} />
 
         <section className="duo">
           <div className="wide-head">
@@ -426,6 +442,8 @@ export default function BoreaSite({ c }: { c: Copy }) {
           <h2>{c.faq.h2}</h2>
           <div>{c.faq.items.map((f) => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div>
         </section>
+
+        <Plan c={c} />
 
         <End c={c} />
       </main>

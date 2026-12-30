@@ -69,7 +69,7 @@ export type Copy = {
   otherLang: { label: string; name: string; href: string; hreflang: string }
   meta: { title: string; description: string; og: string }
   nav: { day: string; coach: string; plan: string; photos: string; health: string; pricing: string; menu: string }
-  hero: { h1: string; p: string; coach: string; note: string }
+  hero: { h1: string; p: string; coach: string; jump: [string, string, string]; note: string }
   get: string
   glass: { left: string; protein: string; carbs: string; fat: string; of: string; example: string }
   day: { steps: [Step, Step, Step, Step]; balance: Step; dinners: [string, string, string]; pick: string; evening: Step }
@@ -124,6 +124,7 @@ export const en: Copy = tidy<Copy>({
     h1: 'Know what’s left.',
     p: 'Say, snap or scan what you ate. Borea shows the calories, protein, carbs and fat you have left today, and a coach that has read your log helps you spend them well.',
     coach: 'Meet the AI coach',
+    jump: ['Before and after photos', 'Dinners that fit your macros', 'Apple Health, both ways'],
     note: 'Free to download. Borea Pro starts with a 7-day trial for new subscribers.',
   },
   get: 'Download Borea on the App Store',
@@ -265,6 +266,7 @@ export const fr: Copy = tidy<Copy>({
     h1: 'Sachez ce qu’il vous reste.',
     p: 'Dites, photographiez ou scannez ce que vous avez mangé. Borea montre les calories, les protéines, les glucides et les lipides qu’il vous reste aujourd’hui, et un coach qui a lu votre journal vous aide à bien les utiliser.',
     coach: 'Rencontrez le coach IA',
+    jump: ['Photos avant et après', 'Des soupers qui respectent vos macros', 'Apple Santé, dans les deux sens'],
     note: 'Téléchargement gratuit. Borea Pro commence par un essai de 7 jours pour les nouveaux abonnés.',
   },
   get: 'Télécharger Borea dans l’App Store',
