@@ -109,11 +109,15 @@ export async function syncItem(db: StudioDb, itemId: string): Promise<SyncResult
   const accessToken = tok.data
 
   const [item, accts, rules] = await Promise.all([
-    db.select<any[]>('plaid_items', `select=cursor,scope&id=eq.${id}`),
+    db.select<any[]>('plaid_items', `select=cursor,scope,products&id=eq.${id}`),
     db.select<any[]>('money_accounts', `select=id,plaid_account_id&plaid_item_id=eq.${id}`),
     db.select<Rule[]>('rules', 'select=*&order=priority'),
   ])
   if (!item.ok || !accts.ok || !rules.ok) return fail(`db read failed: ${[item, accts, rules].map((r) => (r.ok ? '' : r.error)).join(' ').trim()}`)
+  // A brokerage linked for its holdings never agreed to share transactions: asking
+  // is refused, and the refusal would show as an error on a healthy connection.
+  const products: string[] = item.data[0]?.products ?? []
+  if (products.length && !products.includes('transactions')) return { itemId, added: 0, modified: 0, removed: 0 }
   // A webhook can beat the exchange that creates the account rows; syncing then
   // would import every transaction with no account. Leave the cursor alone and
   // let the exchange's own sync (or the next webhook) do it.
