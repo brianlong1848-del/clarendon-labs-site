@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { Copy } from './copy'
 
 // Both charts are drawn from the example day's fortnight and month. Labels go on
@@ -16,7 +17,7 @@ export function ProteinChart({ title, c }: { title: string; c: Copy }) {
         {PROTEIN.map((v, i) => {
           const x = i * w + 4, b = w - 8, low = [10, 11].includes(i)
           return (
-            <g key={i}>
+            <g key={i} className="grow" style={{ '--i': i } as CSSProperties}>
               <rect x={x} y={y(v)} width={b} height={H - y(v)} fill="url(#rise)" opacity={v >= 180 ? 1 : 0.7} />
               <rect x={x} y={y(v)} width={b} height="3" fill={v >= 180 ? '#0A7349' : '#1FB877'} />
               {v < 180 && [0.2, 0.5, 0.8].map((f) => <path key={f} d={`M${x + b * f} ${y(180)}V${y(v) - 4}`} stroke="#0B1220" strokeOpacity={low ? 0.8 : 0.28} strokeWidth="1.2" />)}
@@ -46,8 +47,8 @@ export function WeightChart({ title, c }: { title: string; c: Copy }) {
     <figure className="chart">
       <figcaption>{title}</figcaption>
       <svg viewBox={`0 -14 ${W} ${H + 24}`} role="img" aria-label={`${title}: ${n(184)} – ${n(178.4)} ${c.coach.weight}.`}>
-        <path d={daily} fill="none" stroke="#0B1220" strokeOpacity=".34" strokeWidth="1.6" strokeLinejoin="round" />
-        <path d={`M${x(0)} ${y(184)}L${x(31)} ${y(178.4)}`} stroke="#0A7349" strokeWidth="4" strokeLinecap="round" />
+        <path className="draw" pathLength="1" d={daily} fill="none" stroke="#0B1220" strokeOpacity=".34" strokeWidth="1.6" strokeLinejoin="round" />
+        <path className="draw late" pathLength="1" d={`M${x(0)} ${y(184)}L${x(31)} ${y(178.4)}`} stroke="#0A7349" strokeWidth="4" strokeLinecap="round" />
         <text x="6" y={y(184) + 30} className="n">{n(184)}</text>
         <text x={W - 6} y={y(178.4) + 34} textAnchor="end" className="n">{n(178.4)}</text>
       </svg>

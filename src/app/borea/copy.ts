@@ -55,6 +55,9 @@ export const DINNERS: Food[] = [
 
 type Step = { time: string; h: string; said?: string; p: string }
 type Ask = { q: string; a: string; p: string; chart: 'protein' | 'weight' | 'none'; chartTitle?: string; act?: string; done?: string; undo?: string }
+type Shot = { h: string; p: string }
+/** A name with its value, or with only the unit where the page counts the value up. */
+type Row = { n: string; v: string }
 export type PaceKey = 'on' | 'behind' | 'fast'
 type Pace = { tab: string; h: string; p: string; offer?: string; offerNote?: string }
 
@@ -65,15 +68,20 @@ export type Copy = {
   voice: string
   otherLang: { label: string; name: string; href: string; hreflang: string }
   meta: { title: string; description: string; og: string }
-  nav: { day: string; coach: string; plan: string; pricing: string; menu: string }
-  hero: { h1: string; p: string; note: string }
+  nav: { day: string; coach: string; plan: string; photos: string; health: string; pricing: string; menu: string }
+  hero: { h1: string; p: string; coach: string; note: string }
   get: string
   glass: { left: string; protein: string; carbs: string; fat: string; of: string; example: string }
   day: { steps: [Step, Step, Step, Step]; balance: Step; dinners: [string, string, string]; pick: string; evening: Step }
-  coach: { h2: string; p: string; pick: string; asks: Ask[]; note: string; target: string; protein: string; weight: string }
+  coach: { h2: string; p: string; can: string[]; thinking: string; pick: string; asks: Ask[]; note: string; target: string; protein: string; weight: string }
   plan: {
     h2: string; p: string; pick: string; paces: Record<PaceKey, Pace>; coachPick: string
     start: string; goal: string; unit: string; chart: string; hear: string; stop: string; quote: string
+  }
+  photos: { h2: string; p: string; steps: [Shot, Shot, Shot]; pick: string; clip: string; compare: string; drag: string; note: string; alt: string }
+  health: {
+    h2: string; p: string; reads: string; writes: string; inRows: Row[]; setup: string; hand: string
+    sendFood: string; outRows: Row[]; sendFat: string; fat: string; note: string
   }
   scan: { h2: string; p: string; label: string; lean: string; fat: string; bone: string }
   duo: { h2: string; p: string; alt: string; coachAlt: string; monthAlt: string }
@@ -111,10 +119,11 @@ export const en: Copy = tidy<Copy>({
       'See the calories, protein, carbs and fat you have left today. Log by voice, photo or barcode, and ask a coach that has read your log. For iPhone, in English and Canadian French.',
     og: 'See the calories, protein, carbs and fat you have left, and ask a coach that has read your log.',
   },
-  nav: { day: 'A day in Borea', coach: 'The coach', plan: 'Your plan', pricing: 'Pricing', menu: 'Page sections' },
+  nav: { day: 'A day', coach: 'AI coach', plan: 'Your plan', photos: 'Progress photos', health: 'Apple Health', pricing: 'Pricing', menu: 'Page sections' },
   hero: {
     h1: 'Know what’s left.',
     p: 'Say, snap or scan what you ate. Borea shows the calories, protein, carbs and fat you have left today, and a coach that has read your log helps you spend them well.',
+    coach: 'Meet the AI coach',
     note: 'Free to download. Borea Pro starts with a 7-day trial for new subscribers.',
   },
   get: 'Download Borea on the App Store',
@@ -132,9 +141,11 @@ export const en: Copy = tidy<Copy>({
     evening: { time: '8:30 PM', h: 'And ends bright', p: 'Three glasses nearly full, with a little room to spare. The light moves across the glass as you eat, so one look tells you where the day stands.' },
   },
   coach: {
-    h2: 'Ask it anything. It has read your log.',
-    p: 'The same light that holds your day is your coach. It answers from your meals, your weight and your plan, draws the chart when a chart says it better, and reads the answer aloud if you like.',
-    pick: 'Ask the coach',
+    h2: 'Your AI coach has read your log',
+    p: 'The same light that holds your day is your coach. It answers from your meals, your weight and your plan, and draws the chart when a chart says it better.',
+    can: ['Type it, say it, or send a photo of the menu or your plate', 'Hear the answer in the coach’s own voice', 'Keep asking: it remembers the conversation'],
+    thinking: 'The coach is thinking',
+    pick: 'Try a question',
     asks: [
       { q: 'How has my protein been?', a: 'You average 166 g, 14 short.', p: 'Workdays are close. December 25 and 26 are most of the gap.', chart: 'protein', chartTitle: 'Protein per day, Dec 15 to 28' },
       { q: 'Why does my weight jump around?', a: 'Down 5.6 lb in a month. The jumps are water.', p: 'Each bump is gone within two or three days. The line underneath keeps going down, and that’s the one to watch.', chart: 'weight', chartTitle: 'Your weight, Nov 28 to Dec 29' },
@@ -157,6 +168,32 @@ export const en: Copy = tidy<Copy>({
     hear: 'Hear the coach say it', stop: 'Stop',
     quote: '“You’re a little behind, and that’s fixable. Two more weeks gets you there without cutting food.”',
   },
+  photos: {
+    h2: 'Then and now, lined up',
+    p: 'Take a photo when you weigh in. Borea sets every one to the same size and place, so the only thing that changes is you.',
+    steps: [
+      { h: 'Photos never match', p: 'One is too close, one is tilted, one is off to the side. Flip through them and it’s hard to tell what really changed.' },
+      { h: 'Borea finds your shoulders and hips', p: 'Then it lines up every photo on those points. This happens on your iPhone.' },
+      { h: 'Now you can see it', p: 'Play the whole stretch as a clip, or drag between the first photo and the latest. Save it as a video or a GIF, with the dates and weights on it. Nothing is shared until you share it.' },
+    ],
+    pick: 'See the progress', clip: 'Play the clip', compare: 'Then and now', drag: 'Drag between the first and the latest photo',
+    note: 'The figure is a drawing, not a customer. The dates and weights are an example. Progress photos aren’t sent to us or to the AI.',
+    alt: 'Five progress photos of a drawn figure, from November 28 at 184 lb to February 16 at 170 lb. They start out crooked, line up at the shoulders and hips, and become one picture.',
+  },
+  health: {
+    h2: 'Works with Apple Health, both ways',
+    p: 'Borea reads what your iPhone, watch and scale already know. Flip a switch and it sends your food and water back, so Health has them too.',
+    reads: 'Borea reads',
+    writes: 'Borea writes',
+    inRows: [{ n: 'Weight', v: '178.4 lb' }, { n: 'Steps', v: '8,214' }, { n: 'Workouts', v: '45 min' }, { n: 'Active energy', v: '540 kcal' }, { n: 'Body fat', v: '20.5%' }],
+    setup: 'It can also fill in your height, age and sex when you set up.',
+    hand: 'Weigh-ins you enter by hand',
+    sendFood: 'Send food and water',
+    outRows: [{ n: 'Calories', v: 'kcal' }, { n: 'Protein', v: 'g' }, { n: 'Carbs', v: 'g' }, { n: 'Fat', v: 'g' }, { n: 'Sodium', v: 'mg' }, { n: 'Water', v: 'fl oz' }],
+    sendFat: 'Send body fat from DEXA scans',
+    fat: 'Body fat',
+    note: 'Both switches start off, here and in the app. Fix a meal in Borea and Health gets the fix, not a second meal. Apple asks what you want to share, and you can change your mind any time. Example numbers.',
+  },
   scan: {
     h2: 'Had a DEXA scan? Use it.',
     p: 'A scale can’t tell fat from muscle. A scan can. Add yours and Borea sets your protein from your lean mass, and tracks fat and lean separately from one scan to the next.',
@@ -174,10 +211,8 @@ export const en: Copy = tidy<Copy>({
     items: [
       { h: 'Water and steps', p: 'Beside your calories on Today. One tap logs your usual glass.' },
       { h: 'Sodium', p: 'Counted with every meal, so a salty dinner explains tomorrow’s weigh-in.' },
-      { h: 'Apple Health', p: 'Reads your weight, steps and workouts. Writes your nutrition back, if you turn it on.' },
       { h: 'Your month', p: 'Every day as one small glass, so a good stretch is easy to see.' },
       { h: 'Recipes', p: 'Save what you cook once, then log it with a tap.' },
-      { h: 'Progress photos', p: 'Lined up on your body and played back as a clip you can share, or keep.' },
       { h: 'Widgets and Apple Watch', p: 'What’s left, without opening the app.' },
       { h: 'Canadian French', p: 'The whole iPhone app, with déjeuner, dîner and souper where they belong.' },
     ],
@@ -225,10 +260,11 @@ export const fr: Copy = tidy<Copy>({
       'Voyez les calories, les protéines, les glucides et les lipides qu’il vous reste aujourd’hui. Notez vos repas à la voix, en photo ou par code-barres, et parlez à un coach qui a lu votre journal. Pour iPhone, en français canadien et en anglais.',
     og: 'Voyez les calories, les protéines, les glucides et les lipides qu’il vous reste, et parlez à un coach qui a lu votre journal.',
   },
-  nav: { day: 'Une journée', coach: 'Le coach', plan: 'Votre plan', pricing: 'Tarifs', menu: 'Sections de la page' },
+  nav: { day: 'Une journée', coach: 'Coach IA', plan: 'Votre plan', photos: 'Photos de progrès', health: 'Apple Santé', pricing: 'Tarifs', menu: 'Sections de la page' },
   hero: {
     h1: 'Sachez ce qu’il vous reste.',
     p: 'Dites, photographiez ou scannez ce que vous avez mangé. Borea montre les calories, les protéines, les glucides et les lipides qu’il vous reste aujourd’hui, et un coach qui a lu votre journal vous aide à bien les utiliser.',
+    coach: 'Rencontrez le coach IA',
     note: 'Téléchargement gratuit. Borea Pro commence par un essai de 7 jours pour les nouveaux abonnés.',
   },
   get: 'Télécharger Borea dans l’App Store',
@@ -246,9 +282,11 @@ export const fr: Copy = tidy<Copy>({
     evening: { time: '20 h 30', h: 'Et finit dans la lumière', p: 'Trois verres presque pleins, avec un peu de marge. La lumière avance dans le verre à mesure que vous mangez : un coup d’œil suffit pour savoir où en est la journée.' },
   },
   coach: {
-    h2: 'Demandez-lui n’importe quoi. Il a lu votre journal.',
-    p: 'La lumière qui contient votre journée est aussi votre coach. Il répond à partir de vos repas, de votre poids et de votre plan, trace un graphique quand c’est plus clair, et lit la réponse à voix haute si vous voulez.',
-    pick: 'Posez une question au coach',
+    h2: 'Votre coach IA a lu votre journal',
+    p: 'La lumière qui contient votre journée est aussi votre coach. Il répond à partir de vos repas, de votre poids et de votre plan, et trace un graphique quand c’est plus clair.',
+    can: ['Écrivez, parlez, ou envoyez une photo du menu ou de votre assiette', 'Écoutez la réponse avec la voix du coach', 'Continuez la discussion : il se souvient de ce qui a été dit'],
+    thinking: 'Le coach réfléchit',
+    pick: 'Essayez une question',
     asks: [
       { q: 'Comment vont mes protéines ?', a: 'Vous faites 166 g en moyenne, il en manque 14.', p: 'Les jours de semaine sont proches de la cible. Les 25 et 26 décembre expliquent presque tout l’écart.', chart: 'protein', chartTitle: 'Protéines par jour, du 15 au 28 décembre' },
       { q: 'Pourquoi mon poids monte et descend ?', a: '5,6 lb de moins en un mois. Les bonds, c’est de l’eau.', p: 'Chaque bosse disparaît en deux ou trois jours. La ligne en dessous continue de descendre, et c’est elle qu’il faut regarder.', chart: 'weight', chartTitle: 'Votre poids, du 28 novembre au 29 décembre' },
@@ -271,6 +309,32 @@ export const fr: Copy = tidy<Copy>({
     hear: 'Écouter le coach', stop: 'Arrêter',
     quote: '« Vous êtes un peu en retard, mais ça se rattrape. Deux semaines de plus suffisent. »',
   },
+  photos: {
+    h2: 'Avant et maintenant, bien alignés',
+    p: 'Prenez une photo quand vous vous pesez. Borea met chacune à la même taille et à la même place : la seule chose qui change, c’est vous.',
+    steps: [
+      { h: 'Les photos ne concordent jamais', p: 'L’une est trop proche, l’autre penchée, la troisième décalée. En les faisant défiler, difficile de voir ce qui a vraiment changé.' },
+      { h: 'Borea trouve vos épaules et vos hanches', p: 'Puis elle aligne chaque photo sur ces points. Tout se passe sur votre iPhone.' },
+      { h: 'Maintenant, ça se voit', p: 'Regardez toute la période en clip, ou glissez entre la première photo et la plus récente. Enregistrez le tout en vidéo ou en GIF, avec les dates et les poids. Rien n’est partagé tant que vous ne le partagez pas.' },
+    ],
+    pick: 'Voir les progrès', clip: 'Lire le clip', compare: 'Avant et maintenant', drag: 'Glisser entre la première photo et la plus récente',
+    note: 'La silhouette est un dessin, pas un client. Les dates et les poids sont un exemple. Les photos de progrès ne sont envoyées ni à nous ni à l’IA.',
+    alt: 'Cinq photos de progrès d’une silhouette dessinée, du 28 novembre à 184 lb au 16 février à 170 lb. D’abord de travers, elles s’alignent aux épaules et aux hanches, puis deviennent une seule image.',
+  },
+  health: {
+    h2: 'Avec Apple Santé, dans les deux sens',
+    p: 'Borea lit ce que votre iPhone, votre montre et votre balance savent déjà. Activez un interrupteur et elle renvoie vos repas et votre eau, pour que Santé les ait aussi.',
+    reads: 'Borea lit',
+    writes: 'Borea écrit',
+    inRows: [{ n: 'Poids', v: '178,4 lb' }, { n: 'Pas', v: '8 214' }, { n: 'Entraînements', v: '45 min' }, { n: 'Énergie active', v: '540 kcal' }, { n: 'Masse grasse', v: '20,5 %' }],
+    setup: 'Elle peut aussi remplir votre taille, votre âge et votre sexe à la configuration.',
+    hand: 'Les pesées que vous entrez',
+    sendFood: 'Envoyer les repas et l’eau',
+    outRows: [{ n: 'Calories', v: 'kcal' }, { n: 'Protéines', v: 'g' }, { n: 'Glucides', v: 'g' }, { n: 'Lipides', v: 'g' }, { n: 'Sodium', v: 'mg' }, { n: 'Eau', v: 'oz liq.' }],
+    sendFat: 'Envoyer la masse grasse des scans DEXA',
+    fat: 'Masse grasse',
+    note: 'Les deux interrupteurs sont fermés au départ, ici comme dans l’appli. Corrigez un repas dans Borea et Santé reçoit la correction, pas un deuxième repas. Apple vous demande ce que vous voulez partager, et vous pouvez changer d’avis en tout temps. Chiffres d’exemple.',
+  },
   scan: {
     h2: 'Vous avez un scan DEXA ? Utilisez-le.',
     p: 'Une balance ne distingue pas le gras du muscle. Un scan, oui. Ajoutez le vôtre : Borea règle vos protéines selon votre masse maigre et suit le gras et la masse maigre séparément, d’un scan à l’autre.',
@@ -288,10 +352,8 @@ export const fr: Copy = tidy<Copy>({
     items: [
       { h: 'Eau et pas', p: 'À côté de vos calories, sur Aujourd’hui. Une touche note votre verre habituel.' },
       { h: 'Sodium', p: 'Compté à chaque repas, pour qu’un souper salé explique la pesée du lendemain.' },
-      { h: 'Apple Santé', p: 'Lit votre poids, vos pas et vos entraînements. Y écrit votre nutrition, si vous l’activez.' },
       { h: 'Votre mois', p: 'Chaque jour en petit verre, pour voir d’un coup d’œil une bonne série.' },
       { h: 'Recettes', p: 'Enregistrez une fois ce que vous cuisinez, puis notez-le d’une touche.' },
-      { h: 'Photos de progrès', p: 'Alignées sur votre corps et rejouées en clip à partager, ou à garder pour vous.' },
       { h: 'Widgets et Apple Watch', p: 'Ce qu’il vous reste, sans ouvrir l’appli. L’appli de la montre est en anglais.' },
       { h: 'Français canadien', p: 'Toute l’appli iPhone, avec déjeuner, dîner et souper à la bonne place.' },
     ],

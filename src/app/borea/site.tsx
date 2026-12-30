@@ -1,7 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { createScene, type OrbScene, type OrbState } from './orb'
+import type { OrbState } from './orb'
+import { NOTHING, calm, useOrb, useTween } from './use-orb'
+import { Photos } from './photos'
+import { Health } from './health'
 import { APP_STORE_URL, DAY, DINNERS, PRIVACY_URL, SOCIAL, TARGET, TERMS_URL, type Copy, type Food, type PaceKey } from './copy'
 import { ProteinChart, WeightChart } from './charts'
 
@@ -11,7 +14,6 @@ import { ProteinChart, WeightChart } from './charts'
 const add = (a: Food, b: Food) => a.map((v, i) => v + b[i]) as Food
 const NONE: Food = [0, 0, 0, 0]
 const shares = (f: Food) => [1, 2, 3].map((i) => f[i] / TARGET[i]) as [number, number, number]
-const NOTHING: [number, number, number] = [0, 0, 0]
 
 /** Eaten by the end of each step. -1 is the hero, which shows the middle of the day. */
 function dayAt(step: number, pick: number): { eaten: Food; before: Food | null; lit: number; energy: number } {
@@ -23,40 +25,6 @@ function dayAt(step: number, pick: number): { eaten: Food; before: Food | null; 
   const full = add(upTo(3), DINNERS[pick])
   if (step === 4) return { eaten: full, before: upTo(3), lit: 0.93, energy: 1.1 }
   return { eaten: full, before: null, lit: 1, energy: 1.3 }
-}
-
-function useOrb(first: OrbState, maxQ?: number) {
-  const host = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const scene = useRef<OrbScene | null>(null)
-  const start = useRef(first)
-  useEffect(() => {
-    if (!host.current || !canvas.current) return
-    scene.current = createScene(host.current, canvas.current, start.current, maxQ)
-    return () => { scene.current?.destroy(); scene.current = null }
-  }, [maxQ])
-  return { host, canvas, scene }
-}
-
-/** Follows a number with the same easing the orb uses. */
-function useTween(value: number, round = 1) {
-  const [shown, setShown] = useState(value)
-  const at = useRef(value)
-  useEffect(() => {
-    const from = at.current
-    if (from === value) return
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { at.current = value; setShown(value); return }
-    const t0 = performance.now()
-    let id = requestAnimationFrame(function f(now) {
-      const k = Math.min(1, Math.max(0, (now - t0) / 800))
-      at.current = Math.round((from + (value - from) * (1 - (1 - k) ** 4)) / round) * round
-      setShown(at.current)
-      if (k < 1) id = requestAnimationFrame(f)
-      else { at.current = value; setShown(value) }
-    })
-    return () => cancelAnimationFrame(id)
-  }, [value, round])
-  return shown
 }
 
 function Count({ value, locale }: { value: number; locale: string }) {
@@ -106,7 +74,7 @@ function Day({ c }: { c: Copy }) {
       <header className="hero">
         <h1>{c.hero.h1}</h1>
         <p className="lead">{c.hero.p}</p>
-        <Badge c={c} />
+        <div className="acts"><Badge c={c} /><a href="#coach">{c.hero.coach}</a></div>
         <p className="fine">{c.hero.note}</p>
       </header>
 
@@ -178,26 +146,43 @@ const Macros = ({ f, c }: { f: Food; c: Copy }) => (
 
 const COACH: OrbState = { lit: 1, hem: -0.1, energy: 1.15, voice: 0.4, swirl: 0, fill: NOTHING, was: NOTHING }
 
+/** One line, one word after another, the way the coach says it. */
+const Said = ({ text, from = 0 }: { text: string; from?: number }) => (
+  <>{text.split(' ').map((w, i) => <span key={i} className="w" style={{ '--i': from + i } as CSSProperties}>{w} </span>)}</>
+)
+
 function Coach({ c }: { c: Copy }) {
-  const [ask, setAsk] = useState(0)
+  // -1 until the section is reached: then the first question asks itself.
+  const [ask, setAsk] = useState(-1)
   const [thinking, setThinking] = useState(false)
   const [marked, setMarked] = useState(false)
   const { host, canvas, scene } = useOrb(COACH)
+  const talk = useRef<HTMLDivElement>(null)
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
-  useEffect(() => () => timers.current.forEach(clearTimeout), [])
-  const choose = (i: number) => {
+  const choose = useCallback((i: number) => {
     timers.current.forEach(clearTimeout)
     setAsk(i)
     setMarked(false)
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (calm()) return
     setThinking(true)
     scene.current?.set({ ...COACH, hem: -0.15, swirl: 0.8, energy: 1.3 }, 600)
     timers.current = [
-      setTimeout(() => { setThinking(false); scene.current?.set({ ...COACH, energy: 1.6, voice: 1.5 }, 500) }, 1000),
-      setTimeout(() => scene.current?.set(COACH, 1400), 2600),
+      setTimeout(() => { setThinking(false); scene.current?.set({ ...COACH, energy: 1.7, voice: 1.6 }, 500) }, 1300),
+      setTimeout(() => scene.current?.set(COACH, 1400), 3400),
     ]
-  }
-  const a = c.coach.asks[ask]
+  }, [scene])
+  useEffect(() => {
+    const held = timers
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return
+      io.disconnect()
+      choose(0)
+    }, { threshold: 0.35 })
+    if (talk.current) io.observe(talk.current)
+    return () => { io.disconnect(); held.current.forEach(clearTimeout) }
+  }, [choose])
+  const a = c.coach.asks[Math.max(0, ask)]
+  const words = a.a.split(' ').length
   return (
     <section className="coach" id="coach">
       <div className="coach-top">
@@ -205,23 +190,31 @@ function Coach({ c }: { c: Copy }) {
         <div>
           <h2>{c.coach.h2}</h2>
           <p className="lead">{c.coach.p}</p>
+          <ul className="can">{c.coach.can.map((t) => <li key={t}>{t}</li>)}</ul>
         </div>
       </div>
-      <div className="talk">
+      <div className="talk" ref={talk}>
         <div className="asks" role="group" aria-label={c.coach.pick}>
+          <strong>{c.coach.pick}</strong>
           {c.coach.asks.map((q, i) => (
             <button key={q.q} type="button" aria-pressed={i === ask} onClick={() => choose(i)}>{q.q}</button>
           ))}
           <p className="fine">{c.coach.note}</p>
         </div>
-        <div className={`answer${thinking ? ' thinking' : ''}`} aria-live="polite" aria-busy={thinking}>
-          <h3>{a.a}</h3>
-          <p>{a.p}</p>
-          {a.chart === 'protein' && <ProteinChart title={a.chartTitle!} c={c} />}
-          {a.chart === 'weight' && <WeightChart title={a.chartTitle!} c={c} />}
-          {a.act && (marked
-            ? <p className="did">{a.done} <button type="button" className="text" onClick={() => setMarked(false)}>{a.undo}</button></p>
-            : <button type="button" className="solid" onClick={() => setMarked(true)}>{a.act}</button>)}
+        <div className="thread" aria-live="polite" aria-busy={thinking}>
+          {ask >= 0 && <p className="mine" key={`q${ask}`}>{a.q}</p>}
+          {thinking && <p className="dots" aria-label={c.coach.thinking}><i /><i /><i /></p>}
+          {ask >= 0 && !thinking && (
+            <div className="answer" key={`a${ask}`}>
+              <h3><Said text={a.a} /></h3>
+              <p><Said text={a.p} from={words} /></p>
+              {a.chart === 'protein' && <ProteinChart title={a.chartTitle!} c={c} />}
+              {a.chart === 'weight' && <WeightChart title={a.chartTitle!} c={c} />}
+              {a.act && (marked
+                ? <p className="did">{a.done} <button type="button" className="text" onClick={() => setMarked(false)}>{a.undo}</button></p>
+                : <button type="button" className="solid" onClick={() => setMarked(true)}>{a.act}</button>)}
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -377,6 +370,8 @@ export default function BoreaSite({ c }: { c: Copy }) {
           <a href="#day">{c.nav.day}</a>
           <a href="#coach">{c.nav.coach}</a>
           <a href="#plan">{c.nav.plan}</a>
+          <a href="#photos">{c.nav.photos}</a>
+          <a href="#health">{c.nav.health}</a>
           <a href="#pricing">{c.nav.pricing}</a>
           <a className="lang" href={c.otherLang.href} hrefLang={c.otherLang.hreflang} lang={c.otherLang.hreflang} aria-label={c.otherLang.name}>{c.otherLang.label}</a>
         </div>
@@ -386,7 +381,9 @@ export default function BoreaSite({ c }: { c: Copy }) {
         <Day c={c} />
         <Coach c={c} />
         <Plan c={c} />
+        <Photos c={c} />
         <Scan c={c} />
+        <Health c={c} />
 
         <section className="duo">
           <div className="wide-head">
