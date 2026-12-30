@@ -80,6 +80,7 @@ export type Copy = {
   }
   photos: { h2: string; p: string; steps: [Shot, Shot, Shot]; pick: string; clip: string; compare: string; drag: string; note: string; alt: string }
   health: {
+    weigh: { h: string; again: string; weight: string; steps: [Shot, Shot, Shot] }
     h2: string; p: string; reads: string; writes: string; inRows: Row[]; setup: string; hand: string
     sendFood: string; outRows: Row[]; sendFat: string; fat: string; note: string
   }
@@ -183,6 +184,14 @@ export const en: Copy = tidy<Copy>({
   },
   health: {
     h2: 'Works with Apple Health, both ways',
+    weigh: {
+      h: 'Step on the scale. That’s the whole job.', again: 'Weigh in again', weight: 'Weight',
+      steps: [
+        { h: 'You step on', p: 'Any smart scale that saves to Apple Health works.' },
+        { h: 'Apple Health gets it', p: 'Your scale’s own app sends the weight there.' },
+        { h: 'Borea picks it up', p: 'By itself, with nothing to type. Your trend and your plan use the new number.' },
+      ],
+    },
     p: 'Borea reads what your iPhone, watch and scale already know. Flip a switch and it sends your food and water back, so Health has them too.',
     reads: 'Borea reads',
     writes: 'Borea writes',
@@ -325,6 +334,14 @@ export const fr: Copy = tidy<Copy>({
   },
   health: {
     h2: 'Avec Apple Santé, dans les deux sens',
+    weigh: {
+      h: 'Montez sur la balance. C’est tout.', again: 'Se peser de nouveau', weight: 'Poids',
+      steps: [
+        { h: 'Vous montez dessus', p: 'Toute balance connectée qui enregistre dans Apple Santé convient.' },
+        { h: 'Apple Santé le reçoit', p: 'L’appli de votre balance y envoie le poids.' },
+        { h: 'Borea le récupère', p: 'Toute seule, sans rien à taper. Votre tendance et votre plan utilisent le nouveau chiffre.' },
+      ],
+    },
     p: 'Borea lit ce que votre iPhone, votre montre et votre balance savent déjà. Activez un interrupteur et elle renvoie vos repas et votre eau, pour que Santé les ait aussi.',
     reads: 'Borea lit',
     writes: 'Borea écrit',

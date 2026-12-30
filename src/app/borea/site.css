@@ -266,6 +266,44 @@
 
 /* ---- Apple Health: light in, light out ---- */
 .bo .health { padding-block: clamp(60px, 7vw, 110px) clamp(110px, 12vw, 190px); }
+.bo .weigh { margin-top: clamp(40px, 5vw, 72px); }
+.bo .weigh ol { list-style: none; margin: 30px 0 0; padding: 0; display: grid; }
+.bo .weigh li { position: relative; }
+.bo .weigh li p { color: var(--soft); max-width: 34ch; margin-top: 4px; }
+.bo .weigh li strong { font-weight: 600; font-size: 19px; }
+.bo .weigh .spot { position: relative; z-index: 1; display: grid; place-items: center; width: 132px; height: 132px; }
+.bo .weigh b { font: 400 28px/1 var(--serif); font-feature-settings: 'lnum'; font-variant-numeric: tabular-nums; }
+/* The track to the next stop, and the light that runs along it. */
+.bo .weigh li:not(:last-child)::before, .bo .weigh li:not(:last-child)::after { content: ''; position: absolute; }
+.bo .weigh li::before { background: rgba(30, 143, 208, 0.28); }
+.bo .weigh li::after { opacity: 0; border-radius: 50%; width: 14px; height: 14px; background: #1e8fd0; box-shadow: 0 0 0 6px rgba(30, 143, 208, 0.16), 0 0 26px 6px rgba(30, 143, 208, 0.5); }
+.bo .weigh[data-at='1'] li:nth-child(1)::after { animation: bo-run 0.75s cubic-bezier(0.5, 0, 0.3, 1) 1s; }
+.bo .weigh[data-at='2'] li:nth-child(2)::after { animation: bo-run 0.75s cubic-bezier(0.5, 0, 0.3, 1) 0.85s; }
+@keyframes bo-run { from { opacity: 1; transform: none; } 90% { opacity: 1; } to { opacity: 1; transform: translate(var(--run)); } }
+.bo .scale { width: 128px; height: 128px; border: 0; border-radius: 30px; padding: 0; display: grid; justify-items: center; align-items: start; background: linear-gradient(160deg, #fff, #dfe7f0); box-shadow: 0 10px 24px rgba(11, 18, 32, 0.16), inset 0 -3px 0 rgba(11, 18, 32, 0.08); transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.4), box-shadow 0.35s; }
+.bo .scale b { margin-top: 18px; text-align: center; background: #0b1220; color: #fff; border-radius: 10px; padding: 9px 0; width: 90px; font-size: 25px; }
+.bo .weigh[data-at='1'] .scale { transform: translateY(5px) scale(0.975); box-shadow: 0 3px 8px rgba(11, 18, 32, 0.2), inset 0 -1px 0 rgba(11, 18, 32, 0.08); }
+.bo .entry { box-sizing: border-box; width: 132px; background: #fff; border-radius: 20px; padding: 18px; display: grid; gap: 10px; box-shadow: 0 10px 24px rgba(11, 18, 32, 0.1); }
+.bo .entry span { font-size: 15px; font-weight: 600; color: var(--blue); }
+.bo .entry b { font-size: 25px; white-space: nowrap; }
+.bo .drop { width: 128px; height: 128px; border-radius: 50%; display: grid; align-content: center; justify-items: center; gap: 3px; color: #fff; background: radial-gradient(ellipse 75% 34% at 50% 26%, rgba(31, 184, 119, 0.75), rgba(30, 143, 208, 0.25) 60%, transparent), #0a1120; box-shadow: 0 14px 30px rgba(31, 184, 119, 0.28), inset 0 2px 5px rgba(255, 255, 255, 0.3); }
+.bo .drop b { font-size: 34px; margin-top: 20px; } .bo .drop span { font-size: 14px; color: #c9d4e2; }
+.bo .weigh[data-at='2'] .entry, .bo .weigh[data-at='3'] .drop { animation: bo-land 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+@keyframes bo-land { from { transform: scale(0.92); } 45% { transform: scale(1.06); } }
+@media (min-width: 900px) {
+  .bo .weigh ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bo .weigh .spot { margin-bottom: 22px; }
+  .bo .weigh li::before { left: 144px; right: 12px; top: 65px; height: 2px; }
+  .bo .weigh li { container-type: inline-size; }
+  .bo .weigh li::after { left: 140px; top: 59px; --run: calc(100cqw - 158px), 0; }
+}
+@media (max-width: 899px) {
+  .bo .weigh li { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: 22px; padding-bottom: 44px; align-content: center; }
+  .bo .weigh .spot { grid-row: 1 / span 2; }
+  .bo .weigh li strong { align-self: end; } .bo .weigh li:last-child { padding-bottom: 0; }
+  .bo .weigh li::before { left: 65px; width: 2px; top: 138px; bottom: 6px; }
+  .bo .weigh li::after { left: 59px; top: 132px; --run: 0, 30px; }
+}
 .bo .flow { position: relative; display: grid; gap: 40px; margin-top: clamp(44px, 5vw, 80px); }
 .bo .flow > canvas { inset: 0; width: 100%; height: 100%; }
 .bo .flow .col { position: relative; }

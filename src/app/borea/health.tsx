@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Copy } from './copy'
 import type { OrbState } from './orb'
+import { WeighIn } from './weigh'
 import { NOTHING, calm, useOrb, useTween } from './use-orb'
 
 // Apple Health, both ways. The rows are what the app reads and writes (borea-ios,
@@ -151,6 +152,7 @@ export function Health({ c }: { c: Copy }) {
         <h2>{x.h2}</h2>
         <p className="lead">{x.p}</p>
       </div>
+      <WeighIn c={c} />
       <div className="flow" ref={wrap}>
         <canvas ref={threads} aria-hidden="true" />
         <div className="col in">
