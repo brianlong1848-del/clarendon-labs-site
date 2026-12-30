@@ -9,7 +9,7 @@ import type { TickerContext } from '@/lib/household/marketData'
 // or at the last close (Plaid), sortable; a row opens the detail drawer with
 // the FMP profile, 52-week range, dividends, news and every lot behind it.
 
-type Data = { asOf: string; holdings: HoldingRow[]; investments_cents: number; fmp: Picture['fmp']; concentration: Picture['concentration'] }
+type Data = { asOf: string; holdings: HoldingRow[]; unvested?: Picture['unvested']; investments_cents: number; fmp: Picture['fmp']; concentration: Picture['concentration'] }
 type Detail = {
   ticker: string
   quote: { price: number | null; source: string; as_of: string | null; change_pct: number | null } | null
@@ -109,6 +109,12 @@ export default function HouseholdHoldings() {
           &ldquo;live&rdquo; is FMP&apos;s latest quote; &ldquo;close&rdquo; is Plaid&apos;s last close (FMP&apos;s free tier doesn&apos;t quote ETFs or mutual funds). Gain is against the cost basis the custodian reports. Click a row for the detail.
         </p>
       </>)}
+
+      {!!d?.unvested?.length && (
+        <p style={{ color: C.ink2, fontSize: 13.5, margin: 0 }}>
+          Not counted: {d.unvested.map((u) => `${qty(u.quantity)} ${u.ticker ?? u.name ?? 'stock plan'} shares, about ${usd(u.value_cents)} today`).join('; ')}. The stock plan lists them, but its balance says they aren&rsquo;t yours to sell yet.
+        </p>
+      )}
 
       {/* Detail drawer */}
       {open && (

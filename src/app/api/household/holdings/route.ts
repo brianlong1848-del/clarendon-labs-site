@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   try {
     if (!ticker) {
       const p = await buildPicture(db, { refreshQuotes: true })
-      return NextResponse.json({ asOf: p.asOf, holdings: p.holdings, investments_cents: p.netWorth.investments_cents, fmp: p.fmp, concentration: p.concentration })
+      return NextResponse.json({ asOf: p.asOf, holdings: p.holdings, unvested: p.unvested, investments_cents: p.netWorth.investments_cents, fmp: p.fmp, concentration: p.concentration })
     }
     if (!/^[A-Z.\-]{1,10}$/.test(ticker)) return NextResponse.json({ error: 'bad ticker' }, { status: 400 })
     const secs = await db.select<{ id: string }[]>('securities', `select=id&ticker=eq.${encodeURIComponent(ticker)}`)

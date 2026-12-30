@@ -7,7 +7,7 @@
 // through the service-role client (the routes have already checked the member).
 
 import type { StudioDb } from '@/lib/money/studioDb'
-import { dropDuplicateAccounts } from './accounts'
+import { dropDuplicateAccounts, ownedShare } from './accounts'
 import { PAIR_DAYS, summarizeCashflow, type CashRow } from './cashflow'
 import { chicagoDay, fmpStatus, getSetting, heldTickers, quotesFor, refreshQuotes, type Quote } from './marketData'
 
@@ -39,6 +39,8 @@ export type Picture = {
   asOf: string
   accounts: AccountRow[]
   holdings: HoldingRow[]
+  /** Stock plan shares that have not vested: shown, but in no total, weight or allocation. */
+  unvested: { account_id: string; ticker: string | null; name: string | null; quantity: number; value_cents: number }[]
   netWorth: { total_cents: number; assets_cents: number; liabilities_cents: number; investments_cents: number }
   deltas: { d1_cents: number | null; d30_cents: number | null; ytd_cents: number | null }
   allocation: { actual_cents: Record<Bucket, number>; actual_pct: Record<Bucket, number>; target_pct: Record<Bucket, number>; drift_pts: Record<Bucket, number>
@@ -106,7 +108,7 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   for (const r of prof.ok ? prof.data : []) { const p = r.value?.data?.[0]; if (p) profileBy.set(r.key.slice('profile:symbol='.length), p) }
 
   const acctBy = new Map(accountRows.map((a) => [a.id, a]))
-  const holdings: HoldingRow[] = holdingsRaw.map((h) => {
+  const listed: HoldingRow[] = holdingsRaw.map((h) => {
     const s = secById.get(h.security_id) ?? { id: h.security_id, ticker: null, name: null, type: null, cusip: null, is_cash_equivalent: false, close_price: null, close_price_as_of: null }
     const a = acctBy.get(h.account_id)
     const q = s.ticker ? quotes[s.ticker] : undefined
@@ -125,6 +127,18 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
       weight: 0, bucket: classify(s, p, overrides), sector: p?.sector ?? null,
     }
   })
+  const listedBy = new Map<string, number>()
+  for (const h of listed) listedBy.set(h.account_id, (listedBy.get(h.account_id) ?? 0) + h.institution_value_cents)
+  const holdings: HoldingRow[] = []
+  const unvested: Picture['unvested'] = []
+  for (const h of listed) {
+    const a = acctBy.get(h.account_id)
+    const own = a ? ownedShare(a, listedBy.get(h.account_id) ?? 0) : 1
+    if (own < 1) unvested.push({ account_id: h.account_id, ticker: h.ticker, name: h.name, quantity: h.quantity * (1 - own), value_cents: round(h.value_cents * (1 - own)) })
+    if (own === 0) continue
+    const part = (n: number | null) => (n == null ? null : round(n * own))
+    holdings.push(own === 1 ? h : { ...h, quantity: h.quantity * own, cost_basis_cents: part(h.cost_basis_cents), institution_value_cents: round(h.institution_value_cents * own), value_cents: round(h.value_cents * own), gain_cents: part(h.gain_cents) })
+  }
   const holdings_cents = holdings.reduce((n, h) => n + h.value_cents, 0)
   for (const h of holdings) h.weight = holdings_cents > 0 ? (h.value_cents / holdings_cents) * 100 : 0
 
@@ -140,7 +154,8 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   const liabilities_cents = accounts.filter((a) => a.is_liability).reduce((n, a) => n + Math.abs(a.value_cents), 0)
   const total_cents = assets_cents - liabilities_cents
   const unseen_cents = accounts.filter(isUnseen).reduce((n, a) => n + a.value_cents, 0)
-  const investments_cents = holdings_cents + unseen_cents
+  // A bank-style account's cash can also arrive as a "position"; that is cash, not an investment.
+  const investments_cents = holdings.reduce((n, h) => n + (acctBy.get(h.account_id)?.account_type === 'depository' ? 0 : h.value_cents), 0) + unseen_cents
 
   // Snapshots: write today's, read the comparison points.
   const today = chicagoDay()
@@ -159,7 +174,7 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   // Allocation: holdings by bucket, plus depository cash as cash.
   const actual_cents = { equity_us: 0, equity_intl: 0, bonds: 0, cash: 0, other: 0 } as Record<Bucket, number>
   for (const h of holdings) actual_cents[h.bucket] += h.value_cents
-  const depositoryCash = accounts.filter((a) => !a.is_liability && a.account_type === 'depository').reduce((n, a) => n + Number(a.balance_available_cents ?? a.balance_current_cents ?? 0), 0)
+  const depositoryCash = accounts.filter((a) => !a.is_liability && a.account_type === 'depository' && !a.holdings_count).reduce((n, a) => n + Number(a.balance_available_cents ?? a.balance_current_cents ?? 0), 0)
   actual_cents.cash += depositoryCash
   const allocTotal = BUCKETS.reduce((n, b) => n + actual_cents[b], 0) + unseen_cents
   const actual_pct = Object.fromEntries(BUCKETS.map((b) => [b, allocTotal > 0 ? (actual_cents[b] / allocTotal) * 100 : 0])) as Record<Bucket, number>
@@ -185,7 +200,7 @@ export async function buildPicture(db: StudioDb, opts: { refreshQuotes?: boolean
   }
 
   return {
-    asOf: new Date().toISOString(), accounts, holdings: holdings.sort((a, b) => b.value_cents - a.value_cents),
+    asOf: new Date().toISOString(), accounts, holdings: holdings.sort((a, b) => b.value_cents - a.value_cents), unvested,
     netWorth: { total_cents, assets_cents, liabilities_cents, investments_cents },
     deltas, allocation: { actual_cents, actual_pct, target_pct: target, drift_pts, unseen_cents, unseen_pct: allocTotal > 0 ? (unseen_cents / allocTotal) * 100 : 0 }, cash, concentration,
     fmp: await fmpStatus(db), settings,

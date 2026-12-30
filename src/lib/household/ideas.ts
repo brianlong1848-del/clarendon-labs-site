@@ -150,6 +150,7 @@ export async function findIdeas(db: StudioDb, requestedBy: string | null = null)
     `<goal_maths>\n${goalPlans(s.goals, p.netWorth.investments_cents).map(describeGoal).join('\n') || '(no goal measured by investments)'}\n</goal_maths>`,
     `<accounts>\n${p.accounts.filter((a) => a.account_type === 'investment').map((a) => `${a.institution ?? ''} ${a.name ?? ''} (${a.account_subtype ?? 'investment'}) ${usd(a.value_cents)}${isUnseen(a) ? ' | POSITIONS HIDDEN' : ''}`).join('\n') || '(none)'}\n</accounts>`,
     `<holdings>\n${p.holdings.map((h) => `${h.ticker ?? h.name} ${usd(h.value_cents)} (${h.weight.toFixed(1)}%)`).join('\n') || '(none visible)'}\n</holdings>`,
+    p.unvested.length ? `<unvested_stock_plan note="on the way from an employer, not owned yet; avoid adding to the same company">\n${p.unvested.map((u) => `${u.ticker ?? u.name} about ${usd(u.value_cents)}`).join('\n')}\n</unvested_stock_plan>` : '',
     `<companies note="best ${picks.length} of ${rows.length} large US-listed companies by score; the score is only a comparison on these figures">\n${picks.map((c) => company(c, quotes[c.ticker], context.get(c.ticker))).join('\n')}\n</companies>`,
     `<funds note="no price data on this plan">\n${FUNDS.map((f) => `${f.ticker} ${f.name}: ${f.what}`).join('\n')}\n</funds>`,
     prev ? `<previous_ideas from="${prev.created_at.slice(0, 10)}">${prev.output.ideas.map((i) => i.ticker).join(', ')}. Keep one that still holds up; don't change for the sake of it.</previous_ideas>` : '',

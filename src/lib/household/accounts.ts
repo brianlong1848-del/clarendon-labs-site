@@ -13,7 +13,7 @@ export type LinkedAccount = {
 export function dropDuplicateAccounts<T extends LinkedAccount>(accounts: T[], holdingsCount: (id: string) => number): T[] {
   const score = (a: T) => {
     const wanted = a.account_type === 'investment' ? 'investments' : 'transactions'
-    return (a.plaid_item_id ? 4 : 0) + (holdingsCount(a.id) > 0 ? 2 : 0) + (a.products?.includes(wanted) ? 1 : 0)
+    return (a.plaid_item_id ? 4 : 0) + (a.products?.includes(wanted) ? 2 : 0) + (holdingsCount(a.id) > 0 ? 1 : 0)
   }
   const groups = new Map<string, T[]>()
   for (const a of accounts) {
@@ -27,4 +27,13 @@ export function dropDuplicateAccounts<T extends LinkedAccount>(accounts: T[], ho
     for (const r of rows) if (r.plaid_item_id !== best.plaid_item_id) drop.add(r.id)
   }
   return accounts.filter((a) => !drop.has(a.id))
+}
+
+/** The share of a stock plan's listed positions the household owns today. A plan lists shares that have
+ *  not vested next to the ones that have, while its balance counts only what could be taken out now.
+ *  Every other kind of account owns all it lists. */
+export function ownedShare(a: { account_subtype: string | null; balance_current_cents: number | null }, listed_cents: number): number {
+  if (a.account_subtype !== 'stock plan' || a.balance_current_cents == null || listed_cents <= 0) return 1
+  const share = Math.max(0, Number(a.balance_current_cents)) / listed_cents
+  return share > 0.95 ? 1 : share // the balance and the prices can be a day apart
 }

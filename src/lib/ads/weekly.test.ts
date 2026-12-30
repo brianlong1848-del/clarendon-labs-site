@@ -79,7 +79,7 @@ test('a finished campaign is in exactly one weekly report, with whole-run figure
     assert.equal(out[0].plan.story, true)
     for (const r of out.slice(1)) {
       assert.equal(r.plan.story, false)   // no Claude call
-      assert.match(r.text, /\nNo install ads ran this week\.$/)
+      assert.match(r.text, /\nNo TikTok or Meta ads ran this week\.$/)
       assert.doesNotMatch(r.text, /never/i)
     }
   }
@@ -90,13 +90,13 @@ test('one still switched on the first Monday is wrapped up the week after, once'
   assert.deepEqual(out.map((r) => /\*\*Finished\*\*/.test(r.text)), [false, true, false, false])
   assert.match(out[0].text, /Nov 23–29: spend \$177\.25/)
   assert.equal(out[1].plan.story, false)
-  assert.match(out[1].text, /No install ads ran this week\./)
+  assert.match(out[1].text, /No TikTok or Meta ads ran this week\./)
 })
 
 test('a campaign that finished weeks before this fix does not come back for a wrap-up', () => {
   const week = { start: '2026-12-21', end: '2026-12-27' }
   const plan = planWeek([rowFor(week, 'ended')], week, new Map(), new Map(), Date.parse('2026-12-28T13:00:00Z'))
-  assert.equal(renderWeek(plan, null), '## Week of Dec 21–27, 2026 — written by clarendon.dev (FEAT-CLA-023)\n\nNo install ads ran this week.')
+  assert.equal(renderWeek(plan, null), '## Week of Dec 21–27, 2026 — written by clarendon.dev (FEAT-CLA-023)\n\nNo TikTok or Meta ads ran this week.')
 })
 
 test('it spent again after the week closed: that week is an ordinary one, the next has the wrap-up', () => {
@@ -111,12 +111,21 @@ test('a second run of the same campaign gets its own wrap-up', () => {
   assert.equal(planWeek([rowFor(week, 'ended')], week, wrappedUp(file), new Map(), Date.parse('2026-11-30T13:00:00Z')).wrapUps.length, 1)
 })
 
+test('a traffic or video view campaign counts as an ad that ran, on either platform', () => {
+  const week = { start: '2026-11-23', end: '2026-11-29' }
+  for (const platform of ['tiktok', 'meta'] as const) for (const objective of ['TRAFFIC', 'VIDEO_VIEWS', undefined]) {
+    const plan = planWeek([{ ...rowFor(week, 'running'), platform, objective }], week, new Map(), new Map(), Date.parse('2026-11-30T13:00:00Z'))
+    assert.equal(plan.ran.length, 1)
+    assert.doesNotMatch(renderWeek(plan, null), /No TikTok or Meta ads ran/)
+  }
+})
+
 test('a platform that could not be read, or an unknown whole run, is not reported as a fact', () => {
   const week = { start: '2026-12-14', end: '2026-12-20' }
   const now = Date.parse('2026-12-21T13:00:00Z')
   const text = renderWeek(planWeek([], week, new Map(), new Map(), now), null, ['TikTok (YulePick): timeout'])
-  assert.doesNotMatch(text, /No install ads ran/)
-  assert.match(text, /not every ad platform could be read/)
+  assert.doesNotMatch(text, /No TikTok or Meta ads ran/)
+  assert.match(text, /\nNo TikTok or Meta ads show up this week, but not every ad platform could be read/)
   const unknown = planWeek([{ ...rowFor(week, 'running'), lifetime: undefined }], week, new Map(), new Map(), now)
   assert.deepEqual([unknown.stuck.length, unknown.wrapUps.length, unknown.analysis.actions.filter((a) => a.kind === 'delete_campaign').length], [0, 0, 0])
 })
