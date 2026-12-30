@@ -1,274 +1,328 @@
 // The Borea marketing page in both of the app's languages.
 //
-// Borea ships in English and Canadian French, so the site does too — a page
-// that only speaks English while the product speaks Quebec French sends the
-// wrong signal to exactly the market the French was built for.
+// Borea ships in English and Canadian French, so the site does too. The French
+// is the app's register: vouvoiement, déjeuner/dîner/souper for the meals,
+// guillemets with their spacing. Do not edit it into France French: "souper"
+// is deliberate.
 //
-// The French here is the same register as the app: vouvoiement throughout,
-// déjeuner/dîner/souper for the meals, guillemets with their spacing. It is
-// not machine French dressed up, and it should not be edited into France
-// French — "souper" is deliberate.
+// Every number on the page is one worked example (1,850 kcal, 180/140/80 g),
+// the same person the app's design was drawn with. If you change a meal, the
+// day still has to add up: live.tsx does the sums from DAY and DINNERS.
+//
+// What the page says about data has to match the app's own consent screen
+// (borea-ios, GateViews.swift). Change one, change the other.
 
 export const APP_STORE_URL = 'https://apps.apple.com/us/app/borea/id6799219647'
 
 // Absolute rather than relative, because this page is served from two hosts:
 // boreaapp.com (via rewrites in next.config.mjs) and clarendon.dev/borea. A
-// relative /fr resolves correctly on the first and 404s on the second.
-// Borea has its own domain, so it gets its own tab icon rather than inheriting
-// the Clarendon "C" from the root layout. SVG first for sharpness, a 32px PNG
-// and an .ico behind it for browsers that ignore SVG favicons.
+// relative /fr resolves on the first and 404s on the second.
+export const EN_URL = 'https://boreaapp.com/'
+export const FR_URL = 'https://boreaapp.com/fr'
+export const PRIVACY_URL = 'https://boreaapp.com/privacy'
+export const TERMS_URL = 'https://boreaapp.com/terms'
+
+// Borea has its own domain, so it gets its own tab icon rather than the
+// Clarendon "C" from the root layout.
 export const BOREA_ICONS = {
   icon: [
-    { url: '/borea-favicon.svg', type: 'image/svg+xml' },
     { url: '/borea-favicon-32.png', type: 'image/png', sizes: '32x32' },
     { url: '/borea-favicon.ico', sizes: '48x48' },
   ],
   apple: '/borea-apple-touch-icon.png',
 }
 
-export const EN_URL = 'https://boreaapp.com/'
-export const FR_URL = 'https://boreaapp.com/fr'
+export const SOCIAL = [
+  { name: 'Instagram', url: 'https://www.instagram.com/boreaapp/' },
+  { name: 'TikTok', url: 'https://www.tiktok.com/@borea360' },
+  { name: 'Threads', url: 'https://www.threads.com/@boreaapp' },
+  { name: 'Facebook', url: 'https://www.facebook.com/profile.php?id=61595033275117' },
+]
 
-export type Faq = { q: string; a: string }
+/** kcal, protein, carbs, fat */
+export type Food = [number, number, number, number]
+export const TARGET: Food = [1850, 180, 140, 80]
+export const DAY: Food[] = [
+  [380, 32, 42, 9],
+  [160, 30, 4, 3],
+  [640, 52, 58, 22],
+]
+export const DINNERS: Food[] = [
+  [540, 48, 34, 23],
+  [560, 50, 36, 24],
+  [550, 49, 33, 25],
+]
+
+type Step = { time: string; h: string; said?: string; p: string }
+type Ask = { q: string; a: string; p: string; chart: 'protein' | 'weight' | 'none'; chartTitle?: string; act?: string; done?: string; undo?: string }
+export type PaceKey = 'on' | 'behind' | 'fast'
+type Pace = { tab: string; h: string; p: string; offer?: string; offerNote?: string }
 
 export type Copy = {
-  lang: string
   htmlLang: string
-  shotDir: string
-  otherLangLabel: string
-  otherLangHref: string
-  otherLangHreflang: string
-  meta: { title: string; description: string; ogDescription: string }
-  nav: { how: string; coach: string; pricing: string; faq: string }
-  hero: { tagline: string; download: string; downloadNote: string }
-  how: { eyebrow: string; h2: string; lede: string; steps: { h: string; p: string }[] }
-  coach: {
-    eyebrow: string; h2: string; lede: string; orbCaption: string; phases: string[]
-    you: string; borea: string; question: string; answer: string
+  locale: 'en-US' | 'fr-CA'
+  badge: string
+  voice: string
+  otherLang: { label: string; name: string; href: string; hreflang: string }
+  meta: { title: string; description: string; og: string }
+  nav: { day: string; coach: string; plan: string; pricing: string; menu: string }
+  hero: { h1: string; p: string; note: string }
+  get: string
+  glass: { left: string; protein: string; carbs: string; fat: string; of: string; example: string }
+  day: { steps: [Step, Step, Step, Step]; balance: Step; dinners: [string, string, string]; pick: string; evening: Step }
+  coach: { h2: string; p: string; pick: string; asks: Ask[]; note: string; target: string; protein: string; weight: string }
+  plan: {
+    h2: string; p: string; pick: string; paces: Record<PaceKey, Pace>; coachPick: string
+    start: string; goal: string; unit: string; chart: string; hear: string; stop: string; quote: string
   }
-  features: { eyebrow: string; h2: string; cards: { ic: string; h: string; p: string }[] }
-  // Alt text for the real screenshots. Written as what the screen shows,
-  // not "screenshot of…", so a screen reader gets the same content a sighted
-  // visitor does.
-  shots: { today: string; brief: string; trends: string; log: string; widgets: string }
-  widgets: { eyebrow: string; h2: string; lede: string }
-  privacy: { eyebrow: string; h2: string; lede: string; cta: string; href: string }
-  pricing: {
-    eyebrow: string; h2: string; lede: string
-    monthly: string; monthlyAmt: string; per: string
-    yearly: string; yearlyAmt: string; perYear: string; save: string
-  }
-  faqSection: { eyebrow: string; h2: string; items: Faq[] }
-  cta: { note: string; download: string; contact: string; contactHref: string }
-  foot: { copyright: string; privacy: string; terms: string; support: string }
+  scan: { h2: string; p: string; label: string; lean: string; fat: string; bone: string }
+  duo: { h2: string; p: string; alt: string; coachAlt: string; monthAlt: string }
+  more: { h2: string; items: { h: string; p: string }[] }
+  privacy: { h2: string; p: string[]; cta: string }
+  pricing: { h2: string; p: string; month: string; monthAmt: string; monthPer: string; year: string; yearAmt: string; yearPer: string; terms: string }
+  faq: { h2: string; items: { q: string; a: string }[] }
+  end: { h2: string; contact: string }
+  foot: { privacy: string; terms: string; support: string; follow: string }
 }
 
-export const en: Copy = {
-  lang: 'en',
+// Keep numbers with their units, and French punctuation with its word.
+const NB = '\u00a0'
+function tidy<T>(v: T): T {
+  if (typeof v === 'string') {
+    return v
+      .replace(/(\d) (?=(g|lb|kcal|h|\$|\d{3})(?![\p{L}]))/gu, `$1${NB}`)
+      .replace(/ (?=[?:!»])/g, NB)
+      .replace(/« /g, `«${NB}`) as T
+  }
+  if (Array.isArray(v)) return v.map(tidy) as T
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tidy(x)])) as T
+  return v
+}
+
+export const en: Copy = tidy<Copy>({
   htmlLang: 'en',
-  shotDir: '/borea',
-  otherLangLabel: 'FR',
-  otherLangHref: FR_URL,
-  otherLangHreflang: 'fr-CA',
+  locale: 'en-US',
+  badge: '/assets/app-store-badge.svg',
+  voice: '/borea/v2/coach-en.mp3',
+  otherLang: { label: 'FR', name: 'Français', href: FR_URL, hreflang: 'fr-CA' },
   meta: {
-    title: 'Borea — The AI macro coach that talks back',
+    title: 'Borea: calorie and macro tracker with a coach that talks',
     description:
-      'Borea is an AI macro and calorie counter for iPhone. Log meals by voice, photo, or barcode, sync your DEXA scans, and get coaching that reads your actual log instead of handing you generic advice.',
-    ogDescription:
-      'Log meals by voice, photo, or barcode. Get coaching that knows your macros, your DEXA scans, and your goals.',
+      'See the calories, protein, carbs and fat you have left today. Log by voice, photo or barcode, and ask a coach that has read your log. For iPhone, in English and Canadian French.',
+    og: 'See the calories, protein, carbs and fat you have left, and ask a coach that has read your log.',
   },
-  nav: { how: 'How it works', coach: 'The coach', pricing: 'Pricing', faq: 'FAQ' },
+  nav: { day: 'A day in Borea', coach: 'The coach', plan: 'Your plan', pricing: 'Pricing', menu: 'Page sections' },
   hero: {
-    tagline:
-      'The AI macro coach that talks back. Log by voice, photo, or barcode &mdash; then ask why the scale moved and get an answer from your own numbers.',
-    download: 'Download on the App Store',
-    downloadNote: 'Free to download &middot; 7-day trial of Borea Pro &middot; iPhone',
+    h1: 'Know what’s left.',
+    p: 'Say, snap or scan what you ate. Borea shows the calories, protein, carbs and fat you have left today, and a coach that has read your log helps you spend them well.',
+    note: 'Free to download. Borea Pro starts with a 7-day trial for new subscribers.',
   },
-  how: {
-    eyebrow: 'How it works',
-    h2: 'Three taps, or none at all',
-    lede: 'Most tracking apps die on the friction of logging. Borea is built so the boring part takes seconds and the useful part happens on its own.',
+  get: 'Download Borea on the App Store',
+  glass: { left: 'calories left', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', of: 'of', example: 'An example day: 1,850 calories, 180 g protein, 140 g carbs, 80 g fat.' },
+  day: {
     steps: [
-      { h: 'Log it however you like', p: 'Talk to it, scan a barcode, photograph the plate, or weigh a portion in grams. The serving maths is handled everywhere you log.' },
-      { h: 'Borea does the reading', p: 'Weighed grams, sodium, water, protein against a floor that never moves. Your DEXA scans and Apple Health weigh-ins fold in automatically.' },
-      { h: 'Ask it anything', p: '&ldquo;Why am I stalling?&rdquo; The coach answers out loud from your actual log, and will tell you when the plan you want isn&rsquo;t the plan physics allows.' },
+      { time: '7:00 AM', h: 'The day starts dark', p: 'Your targets come from your body, your goal and your date. The coach has already read yesterday and written what today is for.' },
+      { time: '7:40 AM', h: 'Say it', said: '“Greek yogurt with berries and granola.”', p: 'Talk the way you would to a friend. Borea works out the portions and the macros, and you can correct any of it.' },
+      { time: '10:30 AM', h: 'Scan it', said: 'Protein shake, one bottle', p: 'Point the camera at the barcode. Had half? Weighed it in grams? The math is done for you.' },
+      { time: '12:50 PM', h: 'Snap it', said: 'Chicken burrito bowl', p: 'One photo is enough. A second angle makes a better estimate.' },
     ],
+    balance: { time: '6:10 PM', h: 'Balance all three', p: 'Hitting protein is easy. Landing protein, carbs and fat together is the hard part, so Borea finds dinners that do it. Pick one and watch the glasses.' },
+    dinners: ['Salmon, small potatoes, green beans', 'Turkey chili with beans and avocado', 'Steak, sweet potato, side salad'],
+    pick: 'Pick a dinner',
+    evening: { time: '8:30 PM', h: 'And ends bright', p: 'Three glasses nearly full, with a little room to spare. The light moves across the glass as you eat, so one look tells you where the day stands.' },
   },
   coach: {
-    eyebrow: 'The coach',
-    h2: 'A coach, not a search box',
-    lede: 'Borea reads what you actually ate and what your body actually did. It has opinions, it shows its working, and it would rather be honest than encouraging.',
-    orbCaption: 'The coach, thinking',
-    phases: ['Reading your week…', 'Weighing today&rsquo;s macros…', 'Consulting your DEXA trend…', 'Writing back…'],
-    you: 'You',
-    borea: 'Borea',
-    question: 'Why is my weight up when I hit my calories all week?',
-    answer:
-      'Because you ate 4,800&nbsp;mg of sodium on Saturday and 1,100 on Sunday. That&rsquo;s water, not fat &mdash; your seven-day average is still down 0.9&nbsp;lb, and your last DEXA says the lean mass is holding. Nothing is wrong. Drink, and ignore the scale until Wednesday.',
-  },
-  features: {
-    eyebrow: 'Features',
-    h2: 'What&rsquo;s in it',
-    cards: [
-      { ic: 'mic', h: 'Say it, it&rsquo;s logged', p: '&ldquo;Two eggs, sourdough toast, and the same Greek yogurt bar I had yesterday.&rdquo; Borea works out the macros &mdash; grams weighed, sodium included.' },
-      { ic: 'scan', h: 'Scan &amp; weigh', p: 'Barcodes, photos of plates, and weighed portions in grams or ounces. Serving math is handled for you, every place you log.' },
-      { ic: 'dexa', h: 'DEXA-aware', p: 'Sync body-composition scans and watch fat and lean mass move separately, so the advice protects muscle instead of chasing the scale.' },
-      { ic: 'plan', h: 'Plans with a spine', p: 'Pick a target and a date. If the maths doesn&rsquo;t work Borea says so, with humour, and offers the date that does &mdash; or the result that date can actually deliver.' },
-      { ic: 'reel', h: 'Transformation reels', p: 'Progress photos are body-aligned with Vision, then played back as a morph you can export as a GIF to text or a 9:16 video for Reels and TikTok.' },
-      { ic: 'sun', h: 'A brief every morning', p: 'Before you eat, the coach reads yesterday, your weigh-in and what today is for, and writes three lines: what to hit, what to skip, and why. Peak week, travel day, rest day &mdash; it changes.' },
+    h2: 'Ask it anything. It has read your log.',
+    p: 'The same light that holds your day is your coach. It answers from your meals, your weight and your plan, draws the chart when a chart says it better, and reads the answer aloud if you like.',
+    pick: 'Ask the coach',
+    asks: [
+      { q: 'How has my protein been?', a: 'You average 166 g, 14 short.', p: 'Workdays are close. December 25 and 26 are most of the gap.', chart: 'protein', chartTitle: 'Protein per day, Dec 15 to 28' },
+      { q: 'Why does my weight jump around?', a: 'Down 5.6 lb in a month. The jumps are water.', p: 'Each bump is gone within two or three days. The line underneath keeps going down, and that’s the one to watch.', chart: 'weight', chartTitle: 'Your weight, Nov 28 to Dec 29' },
+      { q: 'I went over today. Should I skip logging?', a: 'That’s fine.', p: 'One day doesn’t decide this plan. I’ll keep today out of your averages.', chart: 'none', act: 'Mark today: went over', done: 'Today is marked. It won’t count as a zero.', undo: 'Undo' },
     ],
+    note: 'Example answers. The coach is AI and gives general information, not medical advice.',
+    target: 'Target 180 g', protein: 'grams of protein', weight: 'pounds',
   },
-  shots: {
-    today: 'Borea&rsquo;s Today screen: the aurora calorie ring reading 200 kcal left, protein, carbs and fat bars beneath it, and a Coach&rsquo;s brief.',
-    brief: 'The Coach&rsquo;s brief on a peak-week day: taper water, keep food familiar, with dos and avoids listed.',
-    trends: 'The Trends screen: body fat 18.2%, down 3.0 points since November, above lean-mass and fat-mass tiles.',
-    log: 'The Log a meal screen with the aurora microphone, ready to hear what you ate.',
-    widgets: 'An iPhone Home Screen with Borea&rsquo;s aurora widgets: the calorie ring, a protein battery, and a water bottle filling.',
+  plan: {
+    h2: 'A plan that tells you the truth',
+    p: 'Pick a goal and a date. Borea keeps checking where you really are, and says so early, while it’s still easy to fix. Nothing in your plan changes unless you tap it.',
+    pick: 'See each pace',
+    paces: {
+      on: { tab: 'On plan', h: 'You’re on plan', p: 'At this pace you reach 170 lb by February 16. Nothing to change.' },
+      behind: { tab: 'Behind', h: 'You’re behind your plan', p: 'At this pace you reach 170 lb around March 2, not February 16.', offer: 'A later goal date', offerNote: 'March 2 instead of February 16' },
+      fast: { tab: 'Too fast', h: 'You’re moving faster than planned', p: 'About 2.3 lb a week. That is fast enough to cost some muscle.', offer: 'A little more food', offerNote: '1,950 calories instead of 1,850, from tomorrow' },
+    },
+    coachPick: 'Coach’s pick',
+    start: '184 lb on Nov 28', goal: '170 lb on Feb 16', unit: 'lb today', chart: 'Weight against the plan line',
+    hear: 'Hear the coach say it', stop: 'Stop',
+    quote: '“You’re a little behind, and that’s fixable. Two more weeks gets you there without cutting food.”',
   },
-  widgets: {
-    eyebrow: 'Widgets',
-    h2: 'The sky, on your Home Screen',
-    lede: 'A water bottle that fills as you drink, a protein battery that charges through the day, and the calorie ring &mdash; each one a glance, none of them a chore. They read the same numbers as the app, so what the widget says is what the coach knows.',
+  scan: {
+    h2: 'Had a DEXA scan? Use it.',
+    p: 'A scale can’t tell fat from muscle. A scan can. Add yours and Borea sets your protein from your lean mass, and tracks fat and lean separately from one scan to the next.',
+    label: 'Scan on Dec 19, 179.8 lb', lean: 'Lean', fat: 'Fat', bone: 'Bone',
+  },
+  duo: {
+    h2: 'Made for iPhone Duo. At home on every iPhone.',
+    p: 'Open the Duo and the conversation stays on the left while the chart takes the right. Fold it and you’re where you left off. On any other iPhone, it’s the same app in one column.',
+    alt: 'Borea open on iPhone Duo: the coach’s answer about six weeks of weight on the left, the weight chart on the right.',
+    coachAlt: 'The Coach screen on iPhone: a dark glass orb with a green and violet aurora, above suggested questions.',
+    monthAlt: 'The month screen on iPhone: every day of December as a small glass, green when it landed on target.',
+  },
+  more: {
+    h2: 'Also in Borea',
+    items: [
+      { h: 'Water and steps', p: 'Beside your calories on Today. One tap logs your usual glass.' },
+      { h: 'Sodium', p: 'Counted with every meal, so a salty dinner explains tomorrow’s weigh-in.' },
+      { h: 'Apple Health', p: 'Reads your weight, steps and workouts. Writes your nutrition back, if you turn it on.' },
+      { h: 'Your month', p: 'Every day as one small glass, so a good stretch is easy to see.' },
+      { h: 'Recipes', p: 'Save what you cook once, then log it with a tap.' },
+      { h: 'Progress photos', p: 'Lined up on your body and played back as a clip you can share, or keep.' },
+      { h: 'Widgets and Apple Watch', p: 'What’s left, without opening the app.' },
+      { h: 'Canadian French', p: 'The whole iPhone app, with déjeuner, dîner and souper where they belong.' },
+    ],
   },
   privacy: {
-    eyebrow: 'Privacy',
-    h2: 'Your health data stays yours',
-    lede: 'Your log, your weigh-ins and your progress photos live on your iPhone. When you ask the coach a question, the numbers needed to answer it are sent to process that question &mdash; nothing more. Your health data is never used for advertising, never sold, and never used to train a model. Delete the app and it goes with it.',
-    cta: 'Read the privacy policy &rarr;',
-    href: '/privacy',
+    h2: 'What leaves your phone, in plain words',
+    p: [
+      'There’s no account. Your log, photos and scans are kept on your iPhone and in your own iCloud, not on our servers.',
+      'To work out a meal or coach you, Borea sends what you logged to Anthropic’s Claude, along with your weight, steps, workouts and body scans when the coach needs them. Some of those come from Apple Health. ElevenLabs gets the coach’s words, to speak them.',
+      'None of it is sold, used for ads or used to train AI.',
+    ],
+    cta: 'Read the privacy policy',
   },
   pricing: {
-    eyebrow: 'Pricing',
-    h2: 'One subscription, everything in it',
-    lede: 'No credit packs, no locked features, no upsell for the coach. Seven days free, cancel in two taps.',
-    monthly: 'Monthly', monthlyAmt: '$7.99', per: 'per month',
-    yearly: 'Yearly', yearlyAmt: '$59.99', perYear: 'per year',
-    save: 'Save 37% &middot; under $5 a month',
+    h2: 'One price, everything in it',
+    p: 'The coach, the plan, the widgets and whatever comes next. No credits and no locked features.',
+    month: 'Monthly', monthAmt: '$7.99', monthPer: 'a month',
+    year: 'Yearly', yearAmt: '$59.99', yearPer: 'a year, about $5 a month',
+    terms: 'Prices are for the United States; the App Store shows yours. New subscribers get 7 days free. It renews until you cancel, which you can do any time in your App Store settings.',
   },
-  faqSection: {
-    eyebrow: 'FAQ',
+  faq: {
     h2: 'Questions',
     items: [
-      { q: 'What makes Borea different from MyFitnessPal or Cronometer?', a: 'Those apps are databases with a diary attached — they tell you what you ate. Borea reads the same log and tells you what to do about it. Ask why your weight stalled and the coach answers from your actual numbers, out loud if you want, rather than serving a generic article.' },
-      { q: 'Does Borea count macros as well as calories?', a: 'Yes. Protein, carbs, fat, water and sodium are tracked on every entry, with weighed portions in grams or ounces. Protein has a hard floor in every plan because holding lean mass is the point of the whole exercise.' },
-      { q: 'Can I log a meal by talking?', a: 'Yes. Say "two eggs, sourdough toast, and the same yogurt bar as yesterday" and Borea works out the macros, including the serving maths. You can also scan a barcode, photograph the plate, or type it.' },
-      { q: 'Does Borea work with DEXA scans?', a: 'Yes, and it is the reason the coaching is different. Sync your body-composition scans and Borea separates fat loss from lean-mass loss, so the advice protects muscle instead of chasing scale weight.' },
-      { q: 'Where is my health data stored?', a: 'On your iPhone. Your log, weigh-ins and progress photos live on the device. When you ask the coach a question the relevant numbers are sent to process that question and are not used to train any model, and your health data is never used for advertising.' },
-      { q: 'What does Borea cost?', a: 'Borea Pro is $7.99 a month or $59.99 a year, with a 7-day free trial. One subscription covers everything: the coach, the plans, the widgets and the transformation reels.' },
-      { q: 'Is Borea available in French?', a: 'Yes. Borea ships in English and Canadian French, including the meal names Quebecers actually use — déjeuner, dîner et souper. This site is in French too.' },
-      { q: 'Where do I get it?', a: 'On the App Store, for iPhone. Borea is free to download and comes with a 7-day free trial of Borea Pro.' },
+      { q: 'How is Borea different from other calorie trackers?', a: 'Most of them tell you what you ate. Borea starts from what’s left: how many calories, and how much protein, carbs and fat. Then it helps you use them, with dinners that fit and a coach that answers from your own log.' },
+      { q: 'How accurate are the photo and voice estimates?', a: 'They’re estimates, and you can edit every one. For the closest numbers, scan the barcode or weigh the portion.' },
+      { q: 'Do I need a DEXA scan?', a: 'No. Without one, Borea works from your height, weight, age and activity. With one, it can use your real lean mass.' },
+      { q: 'What happens if I miss a day?', a: 'Mark it as not recorded. Borea leaves it out of your averages instead of counting it as zero.' },
+      { q: 'Which phones does it run on?', a: 'iPhone with iOS 26 or later, including iPhone Duo. It’s in the App Store in the United States and Canada.' },
+      { q: 'Is it medical advice?', a: 'No. Borea gives general nutrition information. If you’re pregnant, have a medical condition or have had an eating disorder, talk to a professional before you follow a calorie target.' },
     ],
   },
-  cta: {
-    note: 'Borea is on the App Store now. Free to download, with a 7-day trial of everything.',
-    download: 'Download on the App Store',
-    contact: 'Get in touch &rarr;',
-    contactHref: 'mailto:hello@clarendon.dev?subject=Borea',
-  },
-  foot: { copyright: '&copy; 2026 <a href="https://clarendon.dev">Clarendon Labs LLC</a> &middot; Chicago', privacy: 'Privacy', terms: 'Terms', support: 'Support' },
-}
+  end: { h2: 'See what’s left today.', contact: 'Write to us' },
+  foot: { privacy: 'Privacy', terms: 'Terms', support: 'Support', follow: 'Follow Borea' },
+})
 
-export const fr: Copy = {
-  lang: 'fr',
+export const fr: Copy = tidy<Copy>({
   htmlLang: 'fr-CA',
-  shotDir: '/borea/fr',
-  otherLangLabel: 'EN',
-  otherLangHref: EN_URL,
-  otherLangHreflang: 'en',
+  locale: 'fr-CA',
+  badge: '/assets/app-store-badge-fr.svg',
+  voice: '/borea/v2/coach-fr.mp3',
+  otherLang: { label: 'EN', name: 'English', href: EN_URL, hreflang: 'en' },
   meta: {
-    title: 'Borea — Le coach de macros IA qui vous répond',
+    title: 'Borea : suivi des calories et des macros, avec un coach qui parle',
     description:
-      'Borea est un compteur de macros et de calories propulsé par l’IA, pour iPhone. Enregistrez vos repas à la voix, par photo ou par code-barres, synchronisez vos scans DEXA, et recevez un coaching qui lit votre vrai journal au lieu de vous servir des conseils génériques.',
-    ogDescription:
-      'Enregistrez vos repas à la voix, par photo ou par code-barres. Un coaching qui connaît vos macros, vos scans DEXA et vos objectifs.',
+      'Voyez les calories, les protéines, les glucides et les lipides qu’il vous reste aujourd’hui. Notez vos repas à la voix, en photo ou par code-barres, et parlez à un coach qui a lu votre journal. Pour iPhone, en français canadien et en anglais.',
+    og: 'Voyez les calories, les protéines, les glucides et les lipides qu’il vous reste, et parlez à un coach qui a lu votre journal.',
   },
-  nav: { how: 'Comment ça marche', coach: 'Le coach', pricing: 'Tarifs', faq: 'FAQ' },
+  nav: { day: 'Une journée', coach: 'Le coach', plan: 'Votre plan', pricing: 'Tarifs', menu: 'Sections de la page' },
   hero: {
-    tagline:
-      'Le coach de macros IA qui vous répond. Enregistrez à la voix, par photo ou par code-barres &mdash; puis demandez pourquoi la balance a bougé et obtenez une réponse tirée de vos propres chiffres.',
-    download: 'Télécharger sur l&rsquo;App Store',
-    downloadNote: 'Téléchargement gratuit &middot; essai de 7 jours de Borea Pro &middot; iPhone',
+    h1: 'Sachez ce qu’il vous reste.',
+    p: 'Dites, photographiez ou scannez ce que vous avez mangé. Borea montre les calories, les protéines, les glucides et les lipides qu’il vous reste aujourd’hui, et un coach qui a lu votre journal vous aide à bien les utiliser.',
+    note: 'Téléchargement gratuit. Borea Pro commence par un essai de 7 jours pour les nouveaux abonnés.',
   },
-  how: {
-    eyebrow: 'Comment ça marche',
-    h2: 'Trois touches, ou aucune',
-    lede: 'La plupart des applis de suivi meurent de la friction de l&rsquo;enregistrement. Borea est bâtie pour que la partie plate prenne quelques secondes et que la partie utile se fasse toute seule.',
+  get: 'Télécharger Borea dans l’App Store',
+  glass: { left: 'calories restantes', protein: 'Protéines', carbs: 'Glucides', fat: 'Lipides', of: 'sur', example: 'Une journée d’exemple : 1 850 calories, 180 g de protéines, 140 g de glucides, 80 g de lipides.' },
+  day: {
     steps: [
-      { h: 'Enregistrez comme vous voulez', p: 'Parlez-lui, scannez un code-barres, photographiez l&rsquo;assiette, ou pesez une portion en grammes. Le calcul des portions est géré partout où vous enregistrez.' },
-      { h: 'Borea fait la lecture', p: 'Grammes pesés, sodium, eau, protéines contre un plancher qui ne bouge jamais. Vos scans DEXA et vos pesées Apple Santé s&rsquo;intègrent automatiquement.' },
-      { h: 'Posez-lui n&rsquo;importe quelle question', p: '&laquo;&nbsp;Pourquoi est-ce que je stagne&nbsp;?&nbsp;&raquo; Le coach répond à voix haute à partir de votre vrai journal, et vous dira quand le plan que vous voulez n&rsquo;est pas celui que la physique permet.' },
+      { time: '7 h', h: 'La journée commence dans le noir', p: 'Vos cibles viennent de votre corps, de votre objectif et de votre date. Le coach a déjà lu la journée d’hier et écrit à quoi sert celle-ci.' },
+      { time: '7 h 40', h: 'Dites-le', said: '« Yogourt grec avec petits fruits et granola. »', p: 'Parlez comme à un ami. Borea calcule les portions et les macros, et vous pouvez tout corriger.' },
+      { time: '10 h 30', h: 'Scannez-le', said: 'Boisson protéinée, une bouteille', p: 'Visez le code-barres. Vous en avez pris la moitié ? Vous l’avez pesée en grammes ? Le calcul est fait pour vous.' },
+      { time: '12 h 50', h: 'Photographiez-le', said: 'Bol burrito au poulet', p: 'Une seule photo suffit. Un deuxième angle donne une meilleure estimation.' },
     ],
+    balance: { time: '18 h 10', h: 'Équilibrez les trois', p: 'Atteindre ses protéines, c’est facile. Atteindre protéines, glucides et lipides en même temps, c’est plus dur. Borea trouve des soupers qui y arrivent. Choisissez-en un et regardez les verres.' },
+    dinners: ['Saumon, petites pommes de terre, haricots verts', 'Chili à la dinde, haricots et avocat', 'Steak, patate douce, petite salade'],
+    pick: 'Choisissez un souper',
+    evening: { time: '20 h 30', h: 'Et finit dans la lumière', p: 'Trois verres presque pleins, avec un peu de marge. La lumière avance dans le verre à mesure que vous mangez : un coup d’œil suffit pour savoir où en est la journée.' },
   },
   coach: {
-    eyebrow: 'Le coach',
-    h2: 'Un coach, pas une boîte de recherche',
-    lede: 'Borea lit ce que vous avez réellement mangé et ce que votre corps a réellement fait. Elle a des opinions, elle montre son raisonnement, et elle préfère être honnête qu&rsquo;encourageante.',
-    orbCaption: 'Le coach réfléchit',
-    phases: ['Lecture de votre semaine…', 'Évaluation des macros du jour…', 'Consultation de votre tendance DEXA…', 'Rédaction de la réponse…'],
-    you: 'Vous',
-    borea: 'Borea',
-    question: 'Pourquoi mon poids monte alors que j&rsquo;ai respecté mes calories toute la semaine&nbsp;?',
-    answer:
-      'Parce que vous avez mangé 4&nbsp;800&nbsp;mg de sodium samedi et 1&nbsp;100 dimanche. C&rsquo;est de l&rsquo;eau, pas du gras &mdash; votre moyenne sur sept jours est encore en baisse de 0,9&nbsp;lb, et votre dernier DEXA dit que la masse maigre tient. Rien ne cloche. Buvez, et ignorez la balance jusqu&rsquo;à mercredi.',
-  },
-  features: {
-    eyebrow: 'Fonctions',
-    h2: 'Ce qu&rsquo;il y a dedans',
-    cards: [
-      { ic: 'mic', h: 'Dites-le, c&rsquo;est enregistré', p: '&laquo;&nbsp;Deux œufs, une rôtie au levain, et la même barre de yogourt grec qu&rsquo;hier.&nbsp;&raquo; Borea calcule les macros &mdash; grammes pesés, sodium inclus.' },
-      { ic: 'scan', h: 'Scannez et pesez', p: 'Codes-barres, photos d&rsquo;assiettes, et portions pesées en grammes ou en onces. Le calcul des portions est fait pour vous, partout où vous enregistrez.' },
-      { ic: 'dexa', h: 'Pensée pour le DEXA', p: 'Synchronisez vos scans de composition corporelle et voyez le gras et la masse maigre bouger séparément, pour que les conseils protègent le muscle au lieu de courir après la balance.' },
-      { ic: 'plan', h: 'Des plans avec une colonne', p: 'Choisissez une cible et une date. Si le calcul ne tient pas, Borea le dit, avec humour, et propose la date qui fonctionne &mdash; ou le résultat que cette date peut réellement donner.' },
-      { ic: 'reel', h: 'Séquences de transformation', p: 'Les photos de progression sont alignées sur le corps avec Vision, puis rejouées en fondu que vous pouvez exporter en GIF à envoyer par message, ou en vidéo 9:16 pour les Reels et TikTok.' },
-      { ic: 'sun', h: 'Un brief chaque matin', p: 'Avant de manger, le coach relit la veille, votre pesée et ce que la journée demande, puis écrit trois lignes&nbsp;: quoi viser, quoi éviter, et pourquoi. Semaine de pointe, jour de voyage, jour de repos &mdash; ça change.' },
+    h2: 'Demandez-lui n’importe quoi. Il a lu votre journal.',
+    p: 'La lumière qui contient votre journée est aussi votre coach. Il répond à partir de vos repas, de votre poids et de votre plan, trace un graphique quand c’est plus clair, et lit la réponse à voix haute si vous voulez.',
+    pick: 'Posez une question au coach',
+    asks: [
+      { q: 'Comment vont mes protéines ?', a: 'Vous faites 166 g en moyenne, il en manque 14.', p: 'Les jours de semaine sont proches de la cible. Les 25 et 26 décembre expliquent presque tout l’écart.', chart: 'protein', chartTitle: 'Protéines par jour, du 15 au 28 décembre' },
+      { q: 'Pourquoi mon poids monte et descend ?', a: '5,6 lb de moins en un mois. Les bonds, c’est de l’eau.', p: 'Chaque bosse disparaît en deux ou trois jours. La ligne en dessous continue de descendre, et c’est elle qu’il faut regarder.', chart: 'weight', chartTitle: 'Votre poids, du 28 novembre au 29 décembre' },
+      { q: 'J’ai dépassé aujourd’hui. Je laisse tomber ?', a: 'C’est correct.', p: 'Une journée ne décide pas de ce plan. Je garde celle-ci hors de vos moyennes.', chart: 'none', act: 'Marquer la journée : dépassée', done: 'La journée est marquée. Elle ne comptera pas comme un zéro.', undo: 'Annuler' },
     ],
+    note: 'Réponses d’exemple. Le coach est une IA et donne de l’information générale, pas un avis médical.',
+    target: 'Cible 180 g', protein: 'grammes de protéines', weight: 'livres',
   },
-  shots: {
-    today: 'L&rsquo;écran Aujourd&rsquo;hui de Borea&nbsp;: l&rsquo;anneau de calories aurore indiquant 200 kcal restantes, les barres de protéines, glucides et lipides en dessous, et le brief du coach.',
-    brief: 'Le brief du coach un jour de semaine de pointe&nbsp;: réduire l&rsquo;eau, garder des aliments familiers, avec les choses à faire et à éviter.',
-    trends: 'L&rsquo;écran Tendances&nbsp;: 18,2&nbsp;% de gras corporel, en baisse de 3,0 points depuis novembre, au-dessus des tuiles de masse maigre et de masse grasse.',
-    log: 'L&rsquo;écran Enregistrer un repas avec le micro aurore, prêt à entendre ce que vous avez mangé.',
-    widgets: 'Un écran d&rsquo;accueil d&rsquo;iPhone avec les widgets aurore de Borea&nbsp;: l&rsquo;anneau de calories, une pile de protéines et une bouteille d&rsquo;eau qui se remplit.',
+  plan: {
+    h2: 'Un plan qui vous dit la vérité',
+    p: 'Choisissez un objectif et une date. Borea vérifie où vous en êtes vraiment et vous le dit tôt, pendant que c’est encore facile à corriger. Rien ne change dans votre plan sans que vous le touchiez.',
+    pick: 'Voir chaque rythme',
+    paces: {
+      on: { tab: 'Dans les temps', h: 'Vous suivez votre plan', p: 'À ce rythme, vous atteignez 170 lb d’ici le 16 février. Rien à changer.' },
+      behind: { tab: 'En retard', h: 'Vous êtes en retard sur votre plan', p: 'À ce rythme, vous atteignez 170 lb vers le 2 mars, pas le 16 février.', offer: 'Une date plus tardive', offerNote: 'Le 2 mars au lieu du 16 février' },
+      fast: { tab: 'Trop vite', h: 'Vous avancez plus vite que prévu', p: 'Environ 2,3 lb par semaine. C’est assez rapide pour coûter du muscle.', offer: 'Un peu plus de nourriture', offerNote: '1 950 calories au lieu de 1 850, dès demain' },
+    },
+    coachPick: 'Le choix du coach',
+    start: '184 lb le 28 nov.', goal: '170 lb le 16 févr.', unit: 'lb aujourd’hui', chart: 'Le poids comparé à la ligne du plan',
+    hear: 'Écouter le coach', stop: 'Arrêter',
+    quote: '« Vous êtes un peu en retard, mais ça se rattrape. Deux semaines de plus suffisent. »',
   },
-  widgets: {
-    eyebrow: 'Widgets',
-    h2: 'Le ciel, sur votre écran d&rsquo;accueil',
-    lede: 'Une bouteille d&rsquo;eau qui se remplit à mesure que vous buvez, une pile de protéines qui se charge au fil de la journée, et l&rsquo;anneau de calories &mdash; chacun un coup d&rsquo;œil, aucun une corvée. Ils lisent les mêmes chiffres que l&rsquo;appli, alors ce que dit le widget, le coach le sait.',
+  scan: {
+    h2: 'Vous avez un scan DEXA ? Utilisez-le.',
+    p: 'Une balance ne distingue pas le gras du muscle. Un scan, oui. Ajoutez le vôtre : Borea règle vos protéines selon votre masse maigre et suit le gras et la masse maigre séparément, d’un scan à l’autre.',
+    label: 'Scan du 19 décembre, 179,8 lb', lean: 'Maigre', fat: 'Gras', bone: 'Os',
+  },
+  duo: {
+    h2: 'Pensée pour l’iPhone Duo. Chez elle sur tous les iPhone.',
+    p: 'Ouvrez le Duo : la conversation reste à gauche, le graphique prend la droite. Repliez-le et vous reprenez où vous étiez. Sur les autres iPhone, c’est la même appli en une colonne.',
+    alt: 'Borea ouverte sur l’iPhone Duo, en anglais : la réponse du coach sur six semaines de poids à gauche, le graphique à droite.',
+    coachAlt: 'L’écran Coach sur iPhone : un orbe de verre sombre avec une aurore verte et violette, au-dessus de questions suggérées.',
+    monthAlt: 'L’écran du mois sur iPhone : chaque jour de décembre en petit verre, vert quand la cible est atteinte.',
+  },
+  more: {
+    h2: 'Aussi dans Borea',
+    items: [
+      { h: 'Eau et pas', p: 'À côté de vos calories, sur Aujourd’hui. Une touche note votre verre habituel.' },
+      { h: 'Sodium', p: 'Compté à chaque repas, pour qu’un souper salé explique la pesée du lendemain.' },
+      { h: 'Apple Santé', p: 'Lit votre poids, vos pas et vos entraînements. Y écrit votre nutrition, si vous l’activez.' },
+      { h: 'Votre mois', p: 'Chaque jour en petit verre, pour voir d’un coup d’œil une bonne série.' },
+      { h: 'Recettes', p: 'Enregistrez une fois ce que vous cuisinez, puis notez-le d’une touche.' },
+      { h: 'Photos de progrès', p: 'Alignées sur votre corps et rejouées en clip à partager, ou à garder pour vous.' },
+      { h: 'Widgets et Apple Watch', p: 'Ce qu’il vous reste, sans ouvrir l’appli. L’appli de la montre est en anglais.' },
+      { h: 'Français canadien', p: 'Toute l’appli iPhone, avec déjeuner, dîner et souper à la bonne place.' },
+    ],
   },
   privacy: {
-    eyebrow: 'Confidentialité',
-    h2: 'Vos données de santé restent les vôtres',
-    lede: 'Votre journal, vos pesées et vos photos de progression vivent sur votre iPhone. Quand vous posez une question au coach, seuls les chiffres nécessaires pour y répondre sont envoyés pour traiter cette question &mdash; rien de plus. Vos données de santé ne servent jamais à la publicité, ne sont jamais vendues, et ne servent jamais à entraîner un modèle. Supprimez l&rsquo;appli et elles partent avec.',
-    cta: 'Lire la politique de confidentialité &rarr;',
-    href: '/privacy',
+    h2: 'Ce qui quitte votre téléphone, en mots simples',
+    p: [
+      'Il n’y a pas de compte. Votre journal, vos photos et vos scans restent sur votre iPhone et dans votre propre iCloud, pas sur nos serveurs.',
+      'Pour calculer un repas ou vous conseiller, Borea envoie ce que vous avez noté à Claude, d’Anthropic, avec votre poids, vos pas, vos entraînements et vos scans quand le coach en a besoin. Certaines de ces données viennent d’Apple Santé. ElevenLabs reçoit les mots du coach, pour les dire à voix haute.',
+      'Rien n’est vendu, utilisé pour la publicité ou utilisé pour entraîner une IA.',
+    ],
+    cta: 'Lire la politique de confidentialité (en anglais)',
   },
   pricing: {
-    eyebrow: 'Tarifs',
-    h2: 'Un abonnement, tout est dedans',
-    lede: 'Pas de blocs de crédits, pas de fonctions verrouillées, pas de supplément pour le coach. Sept jours gratuits, annulation en deux touches.',
-    monthly: 'Mensuel', monthlyAmt: '7,99&nbsp;$', per: 'par mois',
-    yearly: 'Annuel', yearlyAmt: '59,99&nbsp;$', perYear: 'par année',
-    save: 'Économisez 37&nbsp;% &middot; moins de 5&nbsp;$ par mois',
+    h2: 'Un seul prix, tout est inclus',
+    p: 'Le coach, le plan, les widgets et la suite. Pas de crédits, pas de fonctions verrouillées.',
+    month: 'Mensuel', monthAmt: '7,99 $', monthPer: 'par mois',
+    year: 'Annuel', yearAmt: '59,99 $', yearPer: 'par année, environ 5 $ par mois',
+    terms: 'Prix aux États-Unis; l’App Store affiche le vôtre. Les nouveaux abonnés ont 7 jours gratuits. L’abonnement se renouvelle jusqu’à ce que vous l’annuliez, en tout temps, dans vos réglages de l’App Store.',
   },
-  faqSection: {
-    eyebrow: 'FAQ',
+  faq: {
     h2: 'Questions',
     items: [
-      { q: 'Qu’est-ce qui distingue Borea de MyFitnessPal ou Cronometer ?', a: 'Ces applis sont des bases de données avec un journal collé dessus — elles vous disent ce que vous avez mangé. Borea lit le même journal et vous dit quoi en faire. Demandez pourquoi votre poids stagne et le coach répond à partir de vos vrais chiffres, à voix haute si vous voulez, plutôt que de vous servir un article générique.' },
-      { q: 'Est-ce que Borea compte les macros en plus des calories ?', a: 'Oui. Protéines, glucides, lipides, eau et sodium sont suivis sur chaque entrée, avec des portions pesées en grammes ou en onces. Les protéines ont un plancher ferme dans chaque plan, parce que conserver la masse maigre est tout le but de l’exercice.' },
-      { q: 'Est-ce que je peux enregistrer un repas en parlant ?', a: 'Oui. Dites « deux œufs, une rôtie au levain, et la même barre de yogourt qu’hier » et Borea calcule les macros, y compris les portions. Vous pouvez aussi scanner un code-barres, photographier l’assiette, ou l’écrire.' },
-      { q: 'Est-ce que Borea fonctionne avec les scans DEXA ?', a: 'Oui, et c’est la raison pour laquelle le coaching est différent. Synchronisez vos scans de composition corporelle et Borea sépare la perte de gras de la perte de masse maigre, pour que les conseils protègent le muscle au lieu de courir après le poids sur la balance.' },
-      { q: 'Où sont stockées mes données de santé ?', a: 'Sur votre iPhone. Votre journal, vos pesées et vos photos de progression restent sur l’appareil. Quand vous posez une question au coach, les chiffres pertinents sont envoyés pour traiter cette question et ne servent à entraîner aucun modèle, et vos données de santé ne servent jamais à la publicité.' },
-      { q: 'Combien coûte Borea ?', a: 'Borea Pro est à 7,99 $ par mois ou 59,99 $ par année, avec un essai gratuit de 7 jours. Un seul abonnement couvre tout : le coach, les plans, les widgets et les séquences de transformation.' },
-      { q: 'Est-ce que Borea est offerte en français ?', a: 'Oui. Borea est offerte en anglais et en français canadien, y compris les noms de repas que les Québécois utilisent vraiment — déjeuner, dîner et souper. Ce site est aussi en français.' },
-      { q: 'Où est-ce que je la télécharge ?', a: 'Sur l’App Store, pour iPhone. Borea est gratuite à télécharger et vient avec un essai gratuit de 7 jours de Borea Pro.' },
+      { q: 'En quoi Borea est-elle différente des autres applis de calories ?', a: 'La plupart vous disent ce que vous avez mangé. Borea part de ce qu’il vous reste : combien de calories, de protéines, de glucides et de lipides. Puis elle vous aide à les utiliser, avec des soupers qui conviennent et un coach qui répond à partir de votre propre journal.' },
+      { q: 'Les estimations par photo et par voix sont-elles précises ?', a: 'Ce sont des estimations, et vous pouvez toutes les modifier. Pour les chiffres les plus justes, scannez le code-barres ou pesez la portion.' },
+      { q: 'Est-ce qu’il me faut un scan DEXA ?', a: 'Non. Sans scan, Borea se base sur votre taille, votre poids, votre âge et votre activité. Avec un scan, elle peut utiliser votre vraie masse maigre.' },
+      { q: 'Que se passe-t-il si je manque une journée ?', a: 'Marquez-la comme non notée. Borea la laisse hors de vos moyennes au lieu de la compter comme un zéro.' },
+      { q: 'Sur quels téléphones fonctionne-t-elle ?', a: 'Les iPhone avec iOS 26 ou plus récent, y compris l’iPhone Duo. Elle est offerte dans l’App Store au Canada et aux États-Unis.' },
+      { q: 'Est-ce un avis médical ?', a: 'Non. Borea donne de l’information générale sur la nutrition. Si vous êtes enceinte, avez un problème de santé ou avez déjà eu un trouble alimentaire, parlez à un professionnel avant de suivre une cible de calories.' },
     ],
   },
-  cta: {
-    note: 'Borea est maintenant sur l&rsquo;App Store. Téléchargement gratuit, avec un essai de 7 jours de tout.',
-    download: 'Télécharger sur l&rsquo;App Store',
-    contact: 'Nous écrire &rarr;',
-    contactHref: 'mailto:hello@clarendon.dev?subject=Borea',
-  },
-  foot: { copyright: '&copy; 2026 <a href="https://clarendon.dev">Clarendon Labs LLC</a> &middot; Chicago', privacy: 'Confidentialité', terms: 'Conditions', support: 'Soutien' },
-}
+  end: { h2: 'Voyez ce qu’il vous reste aujourd’hui.', contact: 'Écrivez-nous' },
+  foot: { privacy: 'Confidentialité', terms: 'Conditions', support: 'Soutien', follow: 'Suivre Borea' },
+})

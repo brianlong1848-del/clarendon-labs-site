@@ -1,6 +1,10 @@
-import type { Metadata } from 'next'
-import BoreaShell from './shell'
+import type { Metadata, Viewport } from 'next'
+import BoreaSite from './site'
+import JsonLd from './jsonld'
+import './site.css'
 import { en, EN_URL, FR_URL, BOREA_ICONS } from './copy'
+
+export const viewport: Viewport = { themeColor: '#F6F9FC' }
 
 export const metadata: Metadata = {
   title: en.meta.title,
@@ -15,7 +19,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: en.meta.title,
-    description: en.meta.ogDescription,
+    description: en.meta.og,
     url: EN_URL,
     siteName: 'Borea',
     locale: 'en_US',
@@ -27,10 +31,10 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: en.meta.title,
-    description: en.meta.ogDescription,
+    description: en.meta.og,
   },
 }
 
 export default function BoreaPage() {
-  return <BoreaShell c={en} />
+  return <><JsonLd c={en} /><BoreaSite c={en} /></>
 }
