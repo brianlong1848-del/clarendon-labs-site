@@ -114,7 +114,7 @@ export default function BoreaPrivacy() {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: LEGAL_STYLE }} />
-      <div dangerouslySetInnerHTML={{ __html: shell('Privacy Policy', 'Version 1.1 · 31 December 2026', LEDE, BODY) }} />
+      <div dangerouslySetInnerHTML={{ __html: shell('Privacy Policy', 'Version 1.1 · 30 December 2026', LEDE, BODY) }} />
     </>
   )
 }
