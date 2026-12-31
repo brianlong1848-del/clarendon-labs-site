@@ -23,7 +23,7 @@
 import { pageFor, igFor, grantedPermissions, PUBLISH_APPS } from '@/lib/publish/platforms'
 import { rest } from '@/lib/publish/store'
 import type { AudiencePreset } from './presets'
-import { STORE_APPS, downloadLink } from './store'
+import { STORE_APPS, downloadLink, learnMoreLink } from './store'
 import { metaSetStatus } from './control'
 import { metaInstalls } from './metaInstalls'
 import { metaPurchaseValue } from './metaPurchases'
@@ -218,12 +218,13 @@ export async function estimateReach(a: Audience, platform: 'facebook' | 'instagr
 
 // ── Promotions ───────────────────────────────────────────────────────────────
 
-export type Goal = 'engagement' | 'reach' | 'downloads'
+export type Goal = 'engagement' | 'reach' | 'downloads' | 'learn_more'
 export const GOALS: Record<Goal, { label: string; objective: string; optimization: string; destination?: string }> = {
   // Traffic to the App Store with a "Download" button on the ad. (True
   // install-optimised campaigns need each app registered as a Meta app with
   // SKAdNetwork; this works today and still sends people straight to install.)
   downloads: { label: 'App downloads — “Download” button to the App Store', objective: 'OUTCOME_TRAFFIC', optimization: 'LINK_CLICKS', destination: 'WEBSITE' },
+  learn_more: { label: 'Website visits — “Learn more” button to the app’s site', objective: 'OUTCOME_TRAFFIC', optimization: 'LINK_CLICKS', destination: 'WEBSITE' },
   engagement: { label: 'More engagement (likes, comments, shares)', objective: 'OUTCOME_ENGAGEMENT', optimization: 'POST_ENGAGEMENT', destination: 'ON_POST' },
   reach: { label: 'Reach as many people as possible', objective: 'OUTCOME_AWARENESS', optimization: 'REACH' },
 }
@@ -272,6 +273,7 @@ export function checkPromote(i: PromoteInput): string[] {
   if (!i.remoteId) out.push('That post hasn’t gone out yet.')
   if (!GOALS[i.goal]) out.push('Pick a goal.')
   if (i.goal === 'downloads' && !STORE_LINKS[i.appId]) out.push('This app isn’t on the App Store yet, so it can’t have a Download button.')
+  if (i.goal === 'learn_more' && !learnMoreLink(i.appId, 'instagram')) out.push('This app has no website of its own yet, so it can’t have a Learn more button.')
   if (!Number.isFinite(i.dailyBudgetCents) || i.dailyBudgetCents < LIMITS.minDailyCents) out.push(`Daily budget must be at least $${LIMITS.minDailyCents / 100}.`)
   if (i.dailyBudgetCents > LIMITS.maxDailyCents) out.push(`Daily budget is capped at $${LIMITS.maxDailyCents / 100} (META_MAX_DAILY_USD).`)
   const start = Date.parse(i.startAt), end = Date.parse(i.endAt)
@@ -329,8 +331,8 @@ export async function promote(i: PromoteInput): Promise<Promotion> {
       ...(eu ? { dsa_beneficiary: 'Clarendon Labs LLC', dsa_payor: 'Clarendon Labs LLC' } : {}),
     })
     patch.adset_id = adset.id
-    const creative = await post(`${act()}/adcreatives`, i.goal === 'downloads'
-      ? await downloadCreative(name, page.id, ig, i)
+    const creative = await post(`${act()}/adcreatives`, i.goal === 'downloads' || i.goal === 'learn_more'
+      ? await buttonCreative(name, page.id, ig, i)
       : i.platform === 'facebook'
         ? { name, object_story_id: await fbStoryId(page.id, i.remoteId) }
         : { name, object_id: page.id, instagram_user_id: ig, source_instagram_media_id: i.remoteId })
@@ -346,13 +348,16 @@ export async function promote(i: PromoteInput): Promise<Promotion> {
   }
 }
 
-/** Same post, plus a "Download" button that opens the App Store.
+/** Same post, plus a button: "Download" opens the App Store, "Learn more"
+ *  opens the app's own site.
  *  Instagram: the existing post keeps its likes and comments.
  *  Facebook: an existing post can't take a new button, so the ad is the same
  *  video with the button (shown only as an ad, not on the Page). */
-async function downloadCreative(name: string, pageId: string, ig: string | undefined, i: PromoteInput) {
-  const link = i.ctToken ? `${downloadLink(i.appId)}?ct=${encodeURIComponent(i.ctToken)}` : STORE_LINKS[i.appId]
-  const cta = { type: 'DOWNLOAD', value: { link } }
+async function buttonCreative(name: string, pageId: string, ig: string | undefined, i: PromoteInput) {
+  const learnMore = i.goal === 'learn_more'
+  const link = learnMore ? learnMoreLink(i.appId, i.platform)
+    : i.ctToken ? `${downloadLink(i.appId)}?ct=${encodeURIComponent(i.ctToken)}` : STORE_LINKS[i.appId]
+  const cta = { type: learnMore ? 'LEARN_MORE' : 'DOWNLOAD', value: { link } }
   if (i.platform === 'instagram') {
     return { name, object_id: pageId, instagram_user_id: ig, source_instagram_media_id: i.remoteId, call_to_action: cta }
   }
@@ -360,7 +365,7 @@ async function downloadCreative(name: string, pageId: string, ig: string | undef
   if (videoId.includes('_')) {
     const att = await get(videoId, { fields: 'attachments{media_type,target}' }).catch(() => null)
     const a = att?.attachments?.data?.[0]
-    if (a?.media_type !== 'video' || !a?.target?.id) throw new Error('On Facebook the Download button works on video posts. Promote the Instagram version, or pick a video post.')
+    if (a?.media_type !== 'video' || !a?.target?.id) throw new Error('On Facebook the button works on video posts. Promote the Instagram version, or pick a video post.')
     videoId = String(a.target.id)
   }
   const v = await get(videoId, { fields: 'picture,description' })

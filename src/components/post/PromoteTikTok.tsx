@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { C, btn } from '@/components/AdminNav'
 import { tiktokPresetsFor, type TikTokPreset } from '@/lib/ads/presets'
+import { goalsFor, SITE_LINKS } from '@/lib/ads/store'
 import { Segmented, Toggle, card, label, type PublishApp, type QueuedPost } from './shared'
 
 // ─── Boost on TikTok (FEAT-CLA-022) ──────────────────────────────────────────
@@ -25,11 +26,13 @@ export type TikTokAdsData = {
   status: TikTokStatus | Record<string, TikTokStatus>
   statusByApp: Record<string, TikTokStatus>
   goals: { id: string; label: string }[]
+  siteApps?: string[]
   defaults: TikTokAudience
   ageGroups: string[]
   limits: TikTokStatus['limits']
   promotions: unknown[]
 }
+type TTGoal = 'downloads' | 'learn_more' | 'views'
 export type TikTokVideo = { item_id: string; text?: string; cover?: string; created?: string; url?: string }
 /** A video on the account, not in the Queue — boosted by item id. */
 export type AccountVideo = { appId: string; itemId: string; caption?: string; cover?: string; permalink?: string }
@@ -93,7 +96,7 @@ export function TikTokPromoteForm({ appId, post, video, tt, onDone }: { appId: s
   const lim = status?.limits ?? tt.limits
   const kid = appId === 'jinglewire'
   const presets = tiktokPresetsFor(appId)
-  const [goal, setGoal] = useState<'downloads' | 'views'>(presets[0]?.goal ?? 'downloads')
+  const [goal, setGoal] = useState<TTGoal>(presets[0]?.goal ?? 'downloads')
   const [daily, setDaily] = useState(String((presets[0]?.dailyUsd ?? 20)))
   const [start, setStart] = useState(localInput(new Date(Date.now() + 10 * 60_000)))
   const [end, setEnd] = useState(localInput(new Date(Date.now() + 7 * 864e5)))
@@ -150,7 +153,7 @@ export function TikTokPromoteForm({ appId, post, video, tt, onDone }: { appId: s
   const wrongCut = current?.cut && cut && current.cut !== cut
 
   const submit = async () => {
-    const what = goal === 'downloads' ? 'Downloads (Download now button)' : 'Views (15-second views)'
+    const what = goal === 'downloads' ? 'Downloads (Download now button)' : goal === 'learn_more' ? 'Website visits (Learn more button)' : 'Views (15-second views)'
     if (!confirm(`Boost this TikTok post for ${usd(dailyCents)}/day, up to ${usd(total)} in total — ${what}${paused ? ', created PAUSED' : ''}? TikTok charges the card on file.`)) return
     setBusy(true); setError(null)
     const res = await fetch('/api/ads/tiktok', {
@@ -197,12 +200,13 @@ export function TikTokPromoteForm({ appId, post, video, tt, onDone }: { appId: s
       ))}
       {row('Goal', (
         <div style={{ display: 'grid', gap: 6 }}>
-          {tt.goals.map((g) => (
+          {goalsFor(tt.goals, appId, [appId], tt.siteApps ?? []).map((g) => (
             <label key={g.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
-              <input type="radio" name="tt-goal" checked={goal === g.id} onChange={() => setGoal(g.id as 'downloads' | 'views')} />{g.label}
+              <input type="radio" name="tt-goal" checked={goal === g.id} onChange={() => setGoal(g.id as TTGoal)} />{g.label}
             </label>
           ))}
           {goal === 'downloads' && <span style={{ fontSize: 12.5, color: C.ink2 }}>Download now → clarendon.dev/get/{appId}?ct=tt-… (Apple campaign token), straight to the App Store.</span>}
+          {goal === 'learn_more' && SITE_LINKS[appId] && <span style={{ fontSize: 12.5, color: C.ink2 }}>The button opens {new URL(SITE_LINKS[appId]).host}. TikTok counts the taps; Apple’s campaign report won’t show downloads from these.</span>}
         </div>
       ))}
       {row('Daily budget (USD)', (
