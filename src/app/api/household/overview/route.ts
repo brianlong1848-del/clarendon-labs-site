@@ -16,7 +16,7 @@ export async function GET() {
   if (!db) return NextResponse.json({ error: 'studio db not configured' }, { status: 500 })
   try {
     const picture = await buildPicture(db, { refreshQuotes: true })
-    const runs = await db.select<{ id: string; kind: string; created_at: string; output_md: string; output: { summary_md?: string } | null; model: string }[]>('advisor_runs', 'select=id,kind,created_at,output_md,output,model&kind=neq.question&order=created_at.desc&limit=1')
+    const runs = await db.select<{ id: string; kind: string; created_at: string; output_md: string; output: { summary_md?: string } | null; model: string }[]>('advisor_runs', 'select=id,kind,created_at,output_md,output,model&kind=not.in.(question,ideas)&order=created_at.desc&limit=1')
     const latest = runs.ok ? runs.data[0] ?? null : null
     const actions = latest
       ? await db.select<unknown[]>('advisor_actions', `select=id,kind,ticker,amount_cents,title,rationale,urgency,confidence,status&run_id=eq.${latest.id}&status=eq.open&order=urgency,confidence.desc&limit=3`)

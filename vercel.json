@@ -37,6 +37,10 @@
       "schedule": "15 21 * * 1-5"
     },
     {
+      "path": "/api/cron/household-ideas",
+      "schedule": "30 12 * * 1"
+    },
+    {
       "path": "/api/cron/household-advisor",
       "schedule": "0 13 * * *"
     },
