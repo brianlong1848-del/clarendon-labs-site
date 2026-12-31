@@ -2,7 +2,7 @@
 // be bigger than the rules allow whatever the model writes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { capAmounts, FUNDS, rank, shortlist, spareCash, UNIVERSE, type Company, type Metrics } from './ideaScreen.ts'
+import { capAmounts, FUNDS, metricsFrom, rank, shortlist, spareCash, UNIVERSE, type Company, type Metrics } from './ideaScreen.ts'
 
 const co = (ticker: string, m: Partial<Metrics> = {}, sector = 'Technology'): Company & Metrics => ({ ticker, name: ticker, sector, price: 100, pe: 20, roe: 0.2, margin: 0.2, debt_to_equity: 1, fcf_per_share: 5, ...m })
 
@@ -20,6 +20,16 @@ test('a negative P/E earns nothing for cheapness', () => {
 test("a bank isn't marked down for its debt", () => {
   const [b] = rank([co('BANK', { debt_to_equity: 9 }, 'Financials')])
   assert.equal(b.score, 100)
+})
+
+test('negative equity ranks last on debt and has no return on equity', () => {
+  const m = metricsFrom({ priceToEarningsRatioTTM: 20, netIncomePerShareTTM: 10.8, shareholdersEquityPerShareTTM: -7.4, netProfitMarginTTM: 0.2, debtToEquityRatioTTM: -4.5, freeCashFlowPerShareTTM: 5 }, 100)
+  assert.equal(m.roe, null)
+  assert.deepEqual(rank([co('OWES', m), co('HEAVY', { roe: null, debt_to_equity: 9 })]).map((x) => x.ticker), ['HEAVY', 'OWES'])
+})
+
+test('return on equity is worked out from the per-share figures', () => {
+  assert.equal(metricsFrom({ netIncomePerShareTTM: 5, shareholdersEquityPerShareTTM: 20 }, 1).roe, 0.25)
 })
 
 test('the shortlist spreads across sectors', () => {
