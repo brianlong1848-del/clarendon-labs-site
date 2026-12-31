@@ -206,7 +206,7 @@ export function TikTokPromoteForm({ appId, post, video, tt, onDone }: { appId: s
             </label>
           ))}
           {goal === 'downloads' && <span style={{ fontSize: 12.5, color: C.ink2 }}>Download now → clarendon.dev/get/{appId}?ct=tt-… (Apple campaign token), straight to the App Store.</span>}
-          {goal === 'learn_more' && SITE_LINKS[appId] && <span style={{ fontSize: 12.5, color: C.ink2 }}>Learn more → {new URL(SITE_LINKS[appId]).host}. TikTok counts the taps; Apple’s campaign report won’t show downloads from these.</span>}
+          {goal === 'learn_more' && SITE_LINKS[appId] && <span style={{ fontSize: 12.5, color: C.ink2 }}>The button opens {new URL(SITE_LINKS[appId]).host}. TikTok counts the taps; Apple’s campaign report won’t show downloads from these.</span>}
         </div>
       ))}
       {row('Daily budget (USD)', (
