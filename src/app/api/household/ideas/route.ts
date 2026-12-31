@@ -8,7 +8,7 @@ import { getSetting } from '@/lib/household/marketData'
 import { buildPicture } from '@/lib/household/portfolio'
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 180
+export const maxDuration = 300
 
 // Investments to consider.
 //   GET    the latest ideas, how earlier ones have done, and the maths of any goal measured by investments
@@ -35,6 +35,7 @@ export async function POST() {
   try {
     return NextResponse.json(await findIdeas(db, me.user?.id ?? null))
   } catch (e) {
+    console.error('[ideas] failed:', e instanceof Error ? e.message : e)
     return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 502 })
   }
 }

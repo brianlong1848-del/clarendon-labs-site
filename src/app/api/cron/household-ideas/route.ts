@@ -6,7 +6,7 @@ import { findIdeas, latestIdeas } from '@/lib/household/ideas'
 // Vercel Cron, Mondays 12:30 UTC, half an hour before the daily brief so that
 // brief can weigh them up. No push of its own: the brief's push follows.
 export const dynamic = 'force-dynamic'
-export const maxDuration = 180
+export const maxDuration = 300
 
 export async function GET(request: Request) {
   if (request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}` || !process.env.CRON_SECRET) {
