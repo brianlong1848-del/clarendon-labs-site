@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { AdminShell, C, Label, btn } from '@/components/AdminNav'
 import { HouseholdTabs, Pill, card, usd, ago, useHousehold, post, input, Empty, Md } from '@/components/household/shared'
+import { Ideas } from '@/components/household/Ideas'
 
 // Household → Advisor: run history, the current brief, action cards with
 // Mark done / Dismiss, the Ask box, and "What it looked at" (the snapshot).
@@ -86,6 +87,8 @@ export default function HouseholdAdvisor() {
         </div>
         <div style={{ fontSize: 12.5, color: C.soft }}>Answers use the same snapshot as a brief — balances, holdings, prices, cash flow, taxes and your notes. Takes 20–60 seconds.</div>
       </div>
+
+      <Ideas />
 
       {d && d.runs.length === 0 && (
         <Empty title="No brief yet">Press &ldquo;Brief me now&rdquo; for the first one. After that one is written every weekday around 7 AM Central; change that in Settings.</Empty>

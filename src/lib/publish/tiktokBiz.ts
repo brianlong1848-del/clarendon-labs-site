@@ -141,7 +141,7 @@ export async function bizCreatorInfo(row: StoredToken): Promise<CreatorInfo> {
 }
 
 /** Hand TikTok the video's URL. Returns the publish id (share_id). */
-export async function bizPublish(row: StoredToken, videoUrl: string, caption: string, s: TikTokSettings) {
+export async function bizPublish(row: StoredToken, videoUrl: string, caption: string, s: TikTokSettings, aiMade = false) {
   const prefix = bizMediaPrefix()
   if (!prefix || !videoUrl.startsWith(prefix)) throw new Error('TikTok can only take videos uploaded to Studio.')
   // TikTok pulls the file from studio-media, which it only does once the URL
@@ -158,6 +158,7 @@ export async function bizPublish(row: StoredToken, videoUrl: string, caption: st
         caption: caption.slice(0, 2200),
         is_brand_organic: !!(s.commercial && s.yourBrand),
         is_branded_content: !!(s.commercial && s.brandedContent),
+        ...(aiMade ? { is_ai_generated: true } : {}),  // “Creator labeled as AI-generated”; can't be taken off after posting
         disable_comment: !s.allowComment, disable_duet: !s.allowDuet, disable_stitch: !s.allowStitch,
         thumbnail_offset: 1000,
       },

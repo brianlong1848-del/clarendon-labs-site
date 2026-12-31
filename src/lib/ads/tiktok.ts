@@ -25,7 +25,7 @@ import { rest } from '@/lib/publish/store'
 import { handleFits } from '@/lib/publish/ownership'
 import { tiktokAdvertiserId, tiktokCall, tiktokReport, tiktokStatusWord, tiktokToken, tiktokReviewInfo } from '@/lib/analytics/tiktok'
 import { LIMITS as META_LIMITS, KID_APPS, type Promotion } from './meta'
-import { STORE_APPS } from './store'
+import { STORE_APPS, learnMoreLink } from './store'
 import { tiktokSetStatus } from './control'
 
 export const bcId = () => process.env.TIKTOK_BC_ID || ''
@@ -222,9 +222,10 @@ export async function accountVideos(appId: string): Promise<TikTokVideo[]> {
 
 // ── Promotions ───────────────────────────────────────────────────────────────
 
-export type TikTokGoal = 'downloads' | 'views'
+export type TikTokGoal = 'downloads' | 'learn_more' | 'views'
 export const TT_GOALS: Record<TikTokGoal, { label: string; objective: string; optimization: string; billing: string; word: string }> = {
   downloads: { label: 'Downloads — “Download now” button to the App Store', objective: 'TRAFFIC', optimization: 'CLICK', billing: 'CPC', word: 'Traffic' },
+  learn_more: { label: 'Website visits — “Learn more” button to the app’s site', objective: 'TRAFFIC', optimization: 'CLICK', billing: 'CPC', word: 'Traffic - Learn more' },
   views: { label: 'Views — people who watch 15 seconds', objective: 'VIDEO_VIEWS', optimization: 'ENGAGED_VIEW_FIFTEEN', billing: 'CPV', word: 'Views' },
 }
 
@@ -252,6 +253,7 @@ export function checkTikTokPromote(i: TikTokPromoteInput): string[] {
   if (!/^\d{6,}$/.test(i.itemId ?? '')) out.push('That TikTok post doesn’t have a video id yet (it must be published, not a draft).')
   if (!TT_GOALS[i.goal]) out.push('Pick a goal.')
   if (i.goal === 'downloads' && !STORE_APPS[i.appId]) out.push('This app isn’t on the App Store yet, so it can’t have a Download button.')
+  if (i.goal === 'learn_more' && !learnMoreLink(i.appId, 'tiktok')) out.push('This app has no website of its own yet, so it can’t have a Learn more button.')
   if (!Number.isFinite(i.dailyBudgetCents) || i.dailyBudgetCents < TT_LIMITS.minDailyCents) out.push(`TikTok needs at least $${TT_LIMITS.minDailyCents / 100} a day.`)
   if (i.dailyBudgetCents > TT_LIMITS.maxDailyCents) out.push(`Daily budget is capped at $${TT_LIMITS.maxDailyCents / 100} (META_MAX_DAILY_USD).`)
   const start = Date.parse(i.startAt), end = Date.parse(i.endAt)
@@ -281,7 +283,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 
 /** Apple campaign token for the Download link: tt-<appcode>-<goal>-<mmmdd>. */
 export const campaignToken = (appId: string, goal: TikTokGoal, at = new Date()) =>
-  `tt-${(APP_CODE[appId] ?? appId).toLowerCase()}-${goal === 'downloads' ? 'traffic' : 'views'}-${MON[at.getUTCMonth()].toLowerCase()}${String(at.getUTCDate()).padStart(2, '0')}`
+  `tt-${(APP_CODE[appId] ?? appId).toLowerCase()}-${goal === 'downloads' ? 'traffic' : goal === 'learn_more' ? 'learnmore' : 'views'}-${MON[at.getUTCMonth()].toLowerCase()}${String(at.getUTCDate()).padStart(2, '0')}`
 
 function targeting(a: TikTokAudience) {
   const actions = a.hashtags.length ? [{
@@ -360,7 +362,8 @@ export async function promoteTikTok(i: TikTokPromoteInput): Promise<Promotion> {
         identity_type: identity.identity_type, identity_id: identity.identity_id,
         ...(identity.identity_authorized_bc_id ? { identity_authorized_bc_id: identity.identity_authorized_bc_id } : {}),
         tiktok_item_id: i.itemId, creative_authorized: false,
-        ...(goal.objective === 'TRAFFIC' ? { call_to_action: 'DOWNLOAD_NOW', landing_page_url: `https://clarendon.dev/get/${i.appId}?ct=${token}` } : {}),
+        ...(i.goal === 'learn_more' ? { call_to_action: 'LEARN_MORE', landing_page_url: learnMoreLink(i.appId, 'tiktok', now) } : {}),
+        ...(i.goal === 'downloads' ? { call_to_action: 'DOWNLOAD_NOW', landing_page_url: `https://clarendon.dev/get/${i.appId}?ct=${token}` } : {}),
         operation_status: status,
       }],
     } })

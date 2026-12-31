@@ -21,7 +21,25 @@ export type TikTokSettings = {
   /** Commercial content disclosure: promoting your own business / a paid partnership. */
   commercial?: boolean; yourBrand?: boolean; brandedContent?: boolean
 }
-export type Target = { platform: Platform; format: Format; tiktok?: TikTokSettings }
+export type Target = { platform: Platform; format: Format; tiktok?: TikTokSettings
+  /** Realistic people, places or voices in it are AI-made: ask the platform to label it. */
+  aiMade?: boolean }
+
+/** The platform's own "AI" label, as request fields; {} when it has none for this
+ *  kind of post (then the caption has to say it). Checked 2026-12-30:
+ *  Instagram: is_ai_generated on the media container (the carousel parent, not its
+ *  items). Facebook: is_ai_generated on /video_reels only. TikTok: video only, see
+ *  tiktok.ts and tiktokBiz.ts. Threads: nothing documented by Meta. */
+export function aiLabelField(t: Pick<Target, 'platform' | 'format' | 'aiMade'>, hasVideo: boolean): { is_ai_generated?: 'true' } {
+  return t.aiMade && canLabelAi(t, hasVideo) && t.platform !== 'tiktok' ? { is_ai_generated: 'true' } : {}
+}
+export function canLabelAi(t: Pick<Target, 'platform' | 'format'>, hasVideo: boolean): boolean {
+  if (t.platform === 'instagram') return true
+  if (t.platform === 'facebook') return t.format === 'reel' && hasVideo
+  return t.platform === 'tiktok' && hasVideo
+}
+/** "AI-made" (or AI-generated, "made with AI") somewhere in the caption. */
+export const saysAi = (caption: string) => /\bAI[- ](made|generated)\b|\bmade with AI\b/i.test(caption)
 /** A platform's own media, replacing the post's shared media there — e.g. the
  *  TikTok cut for TikTok and the Reels cut for Instagram. An empty list means
  *  "nothing here" (a text-only Thread or Facebook post); a missing key means
@@ -91,6 +109,8 @@ export function validate(targets: Target[], shared: MediaItem[], caption: string
       const risky = tags.filter((x) => /^#gay(chicago|nyc|newyork|la|losangeles|sf|sanfrancisco|weho|atlanta|miami|dallas|houston|austin|seattle|denver|boston|dc|philly|vegas|nola|neworleans|palmsprings|toronto|london)$/.test(x))
       if (risky.length) add(t.platform, 'warn', `TikTok often removes ${risky.join(', ')} as a restricted tag. Try #queerchicago, #gaytiktok or #lgbtq.`)
     }
+
+    if (t.aiMade && t.format !== 'story' && !canLabelAi(t, videos.length > 0) && !saysAi(text)) add(t.platform, 'warn', `${spec.name} has no AI label for this kind of post here. Say it in the caption, such as “The people in this video are AI-made.”`)
 
     if (t.platform === 'instagram') {
       if (media.length === 0) add(t.platform, 'error', 'Instagram needs a photo or video.', true)

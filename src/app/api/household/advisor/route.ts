@@ -26,7 +26,7 @@ export async function GET(req: Request) {
     const { data: actions } = await sb.from('advisor_actions').select('*').eq('run_id', runId).order('urgency')
     return NextResponse.json({ run: data, actions: actions ?? [] })
   }
-  const runs = await sb.from('advisor_runs').select('id,kind,question,output_md,output,model,input_tokens,output_tokens,created_at,requested_by').order('created_at', { ascending: false }).limit(30)
+  const runs = await sb.from('advisor_runs').select('id,kind,question,output_md,output,model,input_tokens,output_tokens,created_at,requested_by').neq('kind', 'ideas').order('created_at', { ascending: false }).limit(30)
   if (runs.error) return bad(runs.error.message, 500)
   // Every open action plus those of the runs listed. A plain limit would fill up with old briefs' replaced actions.
   const ids = (runs.data ?? []).map((r) => r.id)

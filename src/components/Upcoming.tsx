@@ -129,7 +129,7 @@ function BoostBody({ b, showApp }: { b: UpBoost; showApp: boolean }) {
         </span>
       </div>
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
-        <div><div style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{usd(b.daily_budget_cents)}<span style={{ fontSize: 12, color: C.soft, fontWeight: 500 }}>/day</span></div><div style={{ ...label, fontSize: 9.5 }}>{b.goal}</div></div>
+        <div><div style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{usd(b.daily_budget_cents)}<span style={{ fontSize: 12, color: C.soft, fontWeight: 500 }}>/day</span></div><div style={{ ...label, fontSize: 9.5 }}>{b.goal.replace(/_/g, ' ')}</div></div>
         <div><div style={{ fontSize: 14, fontWeight: 650 }}>{shortDate(b.start_at)} → {shortDate(b.end_at)}</div><div style={{ ...label, fontSize: 9.5 }}>{Math.max(1, Math.round((Date.parse(b.end_at) - Date.parse(b.start_at)) / DAY_MS))} days</div></div>
         {b.total_cents > 0 && <div><div style={{ fontSize: 14, fontWeight: 650, color: C.loss }}>up to {usd(b.total_cents)}</div><div style={{ ...label, fontSize: 9.5 }}>still to spend</div></div>}
       </div>

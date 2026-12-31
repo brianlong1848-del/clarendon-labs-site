@@ -154,6 +154,7 @@ export function Composer({ pw, apps, onPosted, prefill }: { pw: string; apps: Pu
   const [connecting, setConnecting] = useState(false)
   // TikTok: settings start empty on purpose (no default audience, interactions off).
   const [tt, setTt] = useState<TikTokSettings>({ mode: 'direct' })
+  const [aiMade, setAiMade] = useState(false)
   const [creator, setCreator] = useState<{ info: Creator | null; audited: boolean; loading: boolean; error: string | null }>({ info: null, audited: false, loading: false, error: null })
 
   const connect = async (platform: 'threads' | 'tiktok') => {
@@ -331,7 +332,7 @@ export function Composer({ pw, apps, onPosted, prefill }: { pw: string; apps: Pu
     })
   }, [igMedia, fbMedia])
 
-  const targets: Target[] = PLATFORMS.filter((p) => dest[p.id].on).map((p) => ({ platform: p.id, format: dest[p.id].format, ...(p.id === 'tiktok' ? { tiktok: tt } : {}) }))
+  const targets: Target[] = PLATFORMS.filter((p) => dest[p.id].on).map((p) => ({ platform: p.id, format: dest[p.id].format, ...(p.id === 'tiktok' ? { tiktok: tt } : {}), ...(aiMade ? { aiMade } : {}) }))
   const tag = (m: MarketId) => `${MARKETS[m].flag} ${MARKETS[m].short}: `
   const issues = !multi ? validate(targets, media, caption, tailor ? overrides : {}, moFor(active)) : mkts.flatMap((m) => {
     const a = assignment[m], e = eds[m] ?? BLANK
@@ -566,7 +567,7 @@ export function Composer({ pw, apps, onPosted, prefill }: { pw: string; apps: Pu
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const reset = () => { clearDraft(); setItems([]); setEds({}); setPicked({}); setResults(null); setTailor(false); setResult(null); setResultSeries(null); setMode('now'); setNotes(''); setCaptionBy('brian'); setAiNote(null); frameCache.current = null; setSplitPref(false); splitTouched.current = false; setPlatPicked({}); setChoosingPlat(null) }
+  const reset = () => { clearDraft(); setItems([]); setAiMade(false); setEds({}); setPicked({}); setResults(null); setTailor(false); setResult(null); setResultSeries(null); setMode('now'); setNotes(''); setCaptionBy('brian'); setAiNote(null); frameCache.current = null; setSplitPref(false); splitTouched.current = false; setPlatPicked({}); setChoosingPlat(null) }
   const move = (from: string, to: string) => setItems((xs) => {
     const a = [...xs], i = a.findIndex((x) => x.key === from), j = a.findIndex((x) => x.key === to)
     if (i < 0 || j < 0) return xs
@@ -937,6 +938,10 @@ export function Composer({ pw, apps, onPosted, prefill }: { pw: string; apps: Pu
               )
             })}
           </div>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 14, fontSize: 13.5, fontWeight: 700, color: C.ink, cursor: 'pointer' }}>
+            <Toggle on={aiMade} onChange={setAiMade} label="AI-made people, places or voices" /> AI-made people, places or voices
+          </label>
+          <p style={{ margin: '4px 0 0', fontSize: 11.5, color: C.soft, lineHeight: 1.45 }}>Adds the AI label on Instagram, Facebook Reels and TikTok videos. TikTok’s can’t be taken off later.</p>
         </section>
         {/* 3 · Countries & languages (apps that ship in more than one) */}
         {available.length > 1 && (

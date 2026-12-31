@@ -94,7 +94,8 @@ export function parseEdit(body: unknown, post: Post): { patch: Partial<Post> } |
     patch.targets = list.map((t) => {
       const before = post.targets.find((x) => x.platform === t.platform)
       const tiktok = t.tiktok ?? before?.tiktok
-      return { platform: t.platform, format: t.format, ...(tiktok ? { tiktok } : {}), status: 'pending' } as TargetState
+      const aiMade = t.aiMade ?? before?.aiMade
+      return { platform: t.platform, format: t.format, ...(tiktok ? { tiktok } : {}), ...(aiMade ? { aiMade: true } : {}), status: 'pending' } as TargetState
     })
   }
   if (!Object.keys(patch).length) return { error: 'Nothing to change.' }
