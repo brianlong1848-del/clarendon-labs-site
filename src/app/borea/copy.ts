@@ -232,6 +232,7 @@ export const en: Copy = tidy<Copy>({
     p: [
       'There’s no account. Your log, photos and scans are kept on your iPhone and in your own iCloud, not on our servers.',
       'To work out a meal or coach you, Borea sends what you logged to Anthropic’s Claude, along with your weight, steps, workouts and body scans when the coach needs them. Some of those come from Apple Health. ElevenLabs gets the coach’s words, to speak them.',
+      'You can turn AI off in Settings, and then nothing goes to either of them.',
       'None of it is sold, used for ads or used to train AI.',
     ],
     cta: 'Read the privacy policy',
@@ -382,6 +383,7 @@ export const fr: Copy = tidy<Copy>({
     p: [
       'Il n’y a pas de compte. Votre journal, vos photos et vos scans restent sur votre iPhone et dans votre propre iCloud, pas sur nos serveurs.',
       'Pour calculer un repas ou vous conseiller, Borea envoie ce que vous avez noté à Claude, d’Anthropic, avec votre poids, vos pas, vos entraînements et vos scans quand le coach en a besoin. Certaines de ces données viennent d’Apple Santé. ElevenLabs reçoit les mots du coach, pour les dire à voix haute.',
+      'Vous pouvez désactiver l’IA dans les réglages : plus rien n’est alors envoyé ni à l’un ni à l’autre.',
       'Rien n’est vendu, utilisé pour la publicité ou utilisé pour entraîner une IA.',
     ],
     cta: 'Lire la politique de confidentialité (en anglais)',
