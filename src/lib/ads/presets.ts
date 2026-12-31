@@ -25,7 +25,7 @@ export type AudiencePreset = {
   name: string
   note?: string
   platform?: 'instagram' | 'facebook'
-  goal?: 'engagement' | 'reach' | 'downloads'
+  goal?: 'engagement' | 'reach' | 'downloads' | 'learn_more'
   dailyUsd?: number
   days?: number
   audience: {
@@ -148,7 +148,7 @@ export type TikTokPresetAudience = {
 }
 export type TikTokPreset = {
   id: string; appId: string; name: string; note?: string
-  goal?: 'downloads' | 'views'; dailyUsd?: number; days?: number
+  goal?: 'downloads' | 'learn_more' | 'views'; dailyUsd?: number; days?: number
   /** Which creative cut this audience is for; the sheet warns when the file name says the other one. */
   cut?: 'lesbian' | 'gay'
   audience: TikTokPresetAudience

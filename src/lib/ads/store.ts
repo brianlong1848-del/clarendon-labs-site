@@ -2,13 +2,48 @@
 // ads use as their Download link. Meta refuses apps.apple.com as an ad link
 // unless the campaign is an App Installs campaign, so Download buttons point
 // to clarendon.dev/get/<app>, which forwards straight to the App Store.
-export const STORE_APPS: Record<string, { name: string; store: string; tagline: string }> = {
+export const STORE_APPS: Record<string, { name: string; store: string; tagline: string; offer?: string }> = {
   rolligan: { name: 'Rolligan', store: 'https://apps.apple.com/us/app/rolligan/id6774974562', tagline: 'The push-your-luck dice party game.' },
   gagorder: { name: 'Gag Order', store: 'https://apps.apple.com/us/app/gag-order-party-game/id6776382535', tagline: 'The anonymous “most likely to” party game.' },
-  borea: { name: 'Borea', store: 'https://apps.apple.com/us/app/borea/id6799219647', tagline: 'Progress pics, played back.' },
+  borea: { name: 'Borea', store: 'https://apps.apple.com/us/app/borea/id6799219647', tagline: 'Calories, macros and an AI coach.',
+    // A subscription app: never "Free on the App Store" on the download page.
+    offer: 'Try it free for 7 days, then it’s a paid subscription.' },
   yulepick: { name: 'YulePick', store: 'https://apps.apple.com/us/app/id6778490588', tagline: 'Secret Santa, made merry.' },
 }
 export const downloadLink = (appId: string) => `https://clarendon.dev/get/${appId}`
+
+/** The line under the app's name on /get/<app>: what it is, then what it costs. */
+export function storeLine(appId: string, onPlay: boolean): string {
+  const a = STORE_APPS[appId]
+  return `${a?.tagline ?? ''} ${a?.offer ?? `Free on the App Store${onPlay ? ' and Google Play' : ''}.`}`.trim()
+}
+
+// ─── "Learn more" ads ───────────────────────────────────────────────────────
+// Apps with a website of their own. A "Learn more" ad opens the site instead of
+// the store; its utm tags say which network and which day's ad sent the visit.
+// These visits are NOT in Apple's campaign report: the site's own App Store
+// button doesn't carry the tag on.
+export const SITE_LINKS: Record<string, string> = {
+  borea: 'https://boreaapp.com/',
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** Where a "Learn more" button goes; undefined when the app has no site. */
+export function learnMoreLink(appId: string, source: 'facebook' | 'instagram' | 'tiktok', at = new Date()): string | undefined {
+  const site = SITE_LINKS[appId]
+  if (!site) return undefined
+  const u = new URL(site)
+  u.searchParams.set('utm_source', source)
+  u.searchParams.set('utm_medium', 'paid_social')
+  u.searchParams.set('utm_campaign', `${appId}-learn-more-${MONTHS[at.getUTCMonth()]}${String(at.getUTCDate()).padStart(2, '0')}`)
+  return u.toString()
+}
+
+type GoalOption = { id: string; label: string }
+/** The goals an app can pick: Download needs a store page, Learn more needs a site. */
+export const goalsFor = <T extends GoalOption>(goals: T[], appId: string, storeApps: string[], siteApps: string[]): T[] =>
+  goals.filter((g) => (g.id !== 'downloads' || storeApps.includes(appId)) && (g.id !== 'learn_more' || siteApps.includes(appId)))
 
 // ─── App Store campaign links (FEAT-CLA-024) ────────────────────────────────
 // /get/<app>?ct=<token> lands on a page that jumps to Apple's campaign URL
