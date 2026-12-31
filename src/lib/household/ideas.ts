@@ -9,7 +9,7 @@
 import type { StudioDb } from '@/lib/money/studioDb'
 import { advisorConfigured, askWithTool } from './claude'
 import { goalPlans, type GoalPlan } from './goal'
-import { capAmounts, FUNDS, MAX_STOCK_SHARE, rank, shortlist, spareCash, UNIVERSE, type Company, type Metrics, type Ranked } from './ideaScreen'
+import { capAmounts, FUNDS, MAX_STOCK_SHARE, metricsFrom, rank, shortlist, spareCash, UNIVERSE, type Company, type Metrics, type Ranked } from './ideaScreen'
 import { fmpCached, fmpCallsToday, fmpConfigured, quotesFor, refreshQuotes, tickerContext, FMP_DAILY_CAP, type Quote, type TickerContext } from './marketData'
 import { buildPicture, isUnseen } from './portfolio'
 
@@ -73,7 +73,7 @@ async function screen(db: StudioDb): Promise<{ rows: (Company & Metrics)[]; quot
   const rows: (Company & Metrics)[] = []
   await lanes(priced, async (c) => {
     const r = (await fmpCached<Record<string, unknown>[]>(db, 'ratios-ttm', { symbol: c.ticker }, 6 * 24))?.[0]
-    if (r) rows.push({ ...c, price: quotes[c.ticker].price, pe: num(r.priceToEarningsRatioTTM), roe: num(r.returnOnEquityTTM), margin: num(r.netProfitMarginTTM), debt_to_equity: num(r.debtToEquityRatioTTM), fcf_per_share: num(r.freeCashFlowPerShareTTM) })
+    if (r) rows.push({ ...c, ...metricsFrom(r, quotes[c.ticker].price) })
   })
   return { rows, quotes }
 }
@@ -119,7 +119,7 @@ function company(c: Ranked, q: Quote, x: TickerContext | undefined) {
   const g = x?.grades, t = x?.target
   return [
     `${c.ticker} ${c.name} | ${c.sector} | score ${c.score}/100 | price $${c.price} on ${q.as_of.slice(0, 10)}${q.year_low != null && q.year_high != null ? ` (12-month range ${q.year_low}–${q.year_high})` : ''}`,
-    `  price/earnings ${n1(c.pe)} · net margin ${pct(c.margin)} · return on equity ${pct(c.roe)} · debt/equity ${n1(c.debt_to_equity)} · free cash flow per share ${n1(c.fcf_per_share)}${x?.profile?.beta != null ? ` · beta ${x.profile.beta}` : ''}`,
+    `  price/earnings ${n1(c.pe)} · net margin ${pct(c.margin)} · return on equity ${pct(c.roe)} · debt/equity ${c.debt_to_equity != null && c.debt_to_equity < 0 ? 'negative equity (owes more than it owns)' : n1(c.debt_to_equity)} · free cash flow per share ${n1(c.fcf_per_share)}${x?.profile?.beta != null ? ` · beta ${x.profile.beta}` : ''}`,
     g?.consensus ? `  analysts: ${g.consensus} (buy ${(g.strongBuy ?? 0) + (g.buy ?? 0)}, hold ${g.hold ?? 0}, sell ${(g.sell ?? 0) + (g.strongSell ?? 0)})${t?.targetConsensus ? `, target $${t.targetConsensus}` : ''}` : '',
     x?.news?.length ? `  news: ${x.news.map((n) => `"${n.title}" (${n.site}, ${n.publishedDate?.slice(0, 10)})`).join('; ')}` : '',
   ].filter(Boolean).join('\n')

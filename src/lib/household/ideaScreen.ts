@@ -28,6 +28,20 @@ export const FUNDS: (Company & { what: string })[] = [
 ]
 
 export type Metrics = { price: number; pe: number | null; roe: number | null; margin: number | null; debt_to_equity: number | null; fcf_per_share: number | null }
+const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** Return on equity from FMP's ratios-ttm row, which has no such field: earnings over equity, per share. Meaningless when equity is negative. */
+export function returnOnEquity(r: Record<string, unknown>): number | null {
+  const earned = n(r.netIncomePerShareTTM), equity = n(r.shareholdersEquityPerShareTTM)
+  return earned != null && equity != null && equity > 0 ? earned / equity : null
+}
+
+/** The figures compared, read from FMP's ratios-ttm row. */
+export const metricsFrom = (r: Record<string, unknown>, price: number): Metrics => ({
+  price, pe: n(r.priceToEarningsRatioTTM), roe: returnOnEquity(r), margin: n(r.netProfitMarginTTM),
+  debt_to_equity: n(r.debtToEquityRatioTTM), fcf_per_share: n(r.freeCashFlowPerShareTTM),
+})
+
 export type Ranked = Company & Metrics & { score: number }
 
 /** Average rank (0–100) on cheapness, profitability, cash generation and debt. Loss-makers and thin data are left out. */
@@ -37,7 +51,8 @@ export function rank(rows: (Company & Metrics)[]): Ranked[] {
     (r) => r.roe,
     (r) => r.margin,
     (r) => (r.fcf_per_share != null && r.price > 0 ? r.fcf_per_share / r.price : null),
-    (r) => (r.debt_to_equity != null && r.debt_to_equity >= 0 && r.sector !== 'Financials' ? -r.debt_to_equity : null), // a bank's debt is its business
+    // A bank's debt is its business. Below zero means the company owes more than it owns, so it ranks last, not unmeasured.
+    (r) => (r.debt_to_equity == null || r.sector === 'Financials' ? null : r.debt_to_equity < 0 ? -Infinity : -r.debt_to_equity),
   ]
   const usable = rows.filter((r) => r.price > 0 && (r.margin ?? 0) > 0 && measures.filter((m) => m(r) != null).length >= 3)
   const cols = measures.map((m) => usable.map(m).filter((v): v is number => v != null))

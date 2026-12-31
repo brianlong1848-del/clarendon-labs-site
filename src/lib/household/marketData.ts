@@ -19,6 +19,7 @@
 // 12 h otherwise. Slow endpoints cache 24 h. One cron at 15:15 CT snapshots
 // the close. The daily call count lives in household_settings.fmp_calls_today.
 
+import { returnOnEquity } from './ideaScreen'
 import type { StudioDb } from '@/lib/money/studioDb'
 
 const BASE = 'https://financialmodelingprep.com/stable'
@@ -243,9 +244,11 @@ export async function tickerContext(db: StudioDb, ticker: string): Promise<Ticke
   ])
   const pick = (r: Record<string, number> | null | undefined) => {
     if (!r) return null
-    const keep = ['priceToEarningsRatioTTM', 'priceToSalesRatioTTM', 'priceToBookRatioTTM', 'dividendYieldTTM', 'netProfitMarginTTM', 'debtToEquityRatioTTM', 'freeCashFlowPerShareTTM', 'returnOnEquityTTM']
+    const keep = ['priceToEarningsRatioTTM', 'priceToSalesRatioTTM', 'priceToBookRatioTTM', 'dividendYieldTTM', 'netProfitMarginTTM', 'debtToEquityRatioTTM', 'freeCashFlowPerShareTTM']
     const o: Record<string, number> = {}
     for (const k of keep) if (typeof r[k] === 'number') o[k] = Math.round(r[k] * 1000) / 1000
+    const roe = returnOnEquity(r)
+    if (roe != null) o.returnOnEquityTTM = Math.round(roe * 1000) / 1000
     return Object.keys(o).length ? o : null
   }
   const p = profile?.[0] ?? null
