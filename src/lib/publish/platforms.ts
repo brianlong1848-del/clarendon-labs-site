@@ -19,7 +19,7 @@
 //               must be "Only me" (TIKTOK_AUDITED unset).
 
 import type { MediaItem, Platform } from './rules'
-import { captionFor, mediaFor } from './rules'
+import { aiLabelField, captionFor, mediaFor } from './rules'
 import type { Post, TargetState } from './store'
 import { clearTokenCache, connectedElsewhere, getToken } from './tokens'
 import { handleFits, wrongAccount } from './ownership'
@@ -232,6 +232,7 @@ async function instagram(p: Post, t: TargetState): Promise<Step> {
   if (!ig || !token) return { status: 'failed', error: 'Instagram is not configured for this app.' }
   const caption = t.format === 'story' ? '' : captionFor('instagram', p.caption, p.overrides)
 
+  const ai = aiLabelField(t, p.media.some((m) => m.kind === 'video'))
   if (!t.containerId) {
     const item = (m: MediaItem, extra: Record<string, string> = {}) =>
       post(`${G}/${ig}/media`, {
@@ -241,15 +242,15 @@ async function instagram(p: Post, t: TargetState): Promise<Step> {
     let container: string
     if (t.format === 'story') {
       const m = p.media[0]
-      container = (await post(`${G}/${ig}/media`, { media_type: 'STORIES', ...(m.kind === 'image' ? { image_url: m.url } : { video_url: m.url }), access_token: token })).id
+      container = (await post(`${G}/${ig}/media`, { media_type: 'STORIES', ...(m.kind === 'image' ? { image_url: m.url } : { video_url: m.url }), ...ai, access_token: token })).id
     } else if (p.media.length > 1) {
       const children: string[] = []
       for (const m of p.media) children.push((await item(m, { is_carousel_item: 'true', ...(m.kind === 'video' ? { media_type: 'VIDEO' } : {}) })).id)
-      container = (await post(`${G}/${ig}/media`, { media_type: 'CAROUSEL', children: children.join(','), caption, access_token: token })).id
+      container = (await post(`${G}/${ig}/media`, { media_type: 'CAROUSEL', children: children.join(','), caption, ...ai, access_token: token })).id
     } else if (p.media[0].kind === 'video') {
-      container = (await item(p.media[0], { caption, media_type: 'REELS', share_to_feed: 'true' })).id
+      container = (await item(p.media[0], { caption, media_type: 'REELS', share_to_feed: 'true', ...ai })).id
     } else {
-      container = (await item(p.media[0], { caption })).id
+      container = (await item(p.media[0], { caption, ...ai })).id
     }
     return { containerId: container, status: 'processing' }
   }
@@ -309,7 +310,7 @@ async function facebook(p: Post, t: TargetState): Promise<Step> {
       await call(`https://rupload.facebook.com/video-upload/v21.0/${start.video_id}`, {
         method: 'POST', headers: { Authorization: `OAuth ${token}`, file_url: video.url },
       })
-      await post(`${G}/${page.id}/video_reels`, { upload_phase: 'finish', video_id: start.video_id, video_state: 'PUBLISHED', description: message, access_token: token })
+      await post(`${G}/${page.id}/video_reels`, { upload_phase: 'finish', video_id: start.video_id, video_state: 'PUBLISHED', description: message, ...aiLabelField(t, true), access_token: token })
       return { containerId: start.video_id, status: 'processing' }
     }
     const st = await call(`${G}/${t.containerId}?fields=status,permalink_url&access_token=${token}`)
@@ -448,8 +449,8 @@ async function tiktok(p: Post, t: TargetState): Promise<Step> {
     const publishId = !video
       ? await bizPublishPhotos(row, photos.map((m) => m.url), caption, settings)
       : biz
-      ? await bizPublish(row, video.url, caption, settings)
-      : await startUpload(row.token, video.url, video.mime, caption, settings)
+      ? await bizPublish(row, video.url, caption, settings, !!t.aiMade)
+      : await startUpload(row.token, video.url, video.mime, caption, settings, !!t.aiMade)
     // Keep what actually went out (e.g. the privacy fallback) on the target.
     return { containerId: publishId, status: 'processing', tiktok: settings }
   }

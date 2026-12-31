@@ -140,7 +140,7 @@ export const creatorInfo = (token: string): Promise<CreatorInfo> =>
 const MB = 1024 * 1024
 
 /** Start the post and upload the file. Returns TikTok's publish_id. */
-export async function startUpload(token: string, videoUrl: string, mime: string | undefined, title: string, s: TikTokSettings) {
+export async function startUpload(token: string, videoUrl: string, mime: string | undefined, title: string, s: TikTokSettings, aiMade = false) {
   const head = await fetch(videoUrl, { method: 'HEAD', cache: 'no-store' })
   const size = Number(head.headers.get('content-length') ?? 0)
   if (!head.ok || !size) throw new Error('Couldn’t read the video from storage.')
@@ -159,6 +159,7 @@ export async function startUpload(token: string, videoUrl: string, mime: string 
           privacy_level: s.privacy,
           disable_comment: !s.allowComment, disable_duet: !s.allowDuet, disable_stitch: !s.allowStitch,
           brand_organic_toggle: !!(s.commercial && s.yourBrand), brand_content_toggle: !!(s.commercial && s.brandedContent),
+          ...(aiMade ? { is_aigc: true } : {}),
           video_cover_timestamp_ms: 1000,
         },
         source_info,
