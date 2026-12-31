@@ -11,14 +11,20 @@ export const advisorConfigured = () => !!process.env.ANTHROPIC_API_KEY
 
 export type ToolAnswer = { raw: unknown; model: string; fellBack: boolean; input_tokens: number | null; output_tokens: number | null }
 
-export async function askWithTool(system: string, tool: object, text: string, what: string): Promise<ToolAnswer> {
+// Thinking is always on for this model and counts toward max_tokens, so the cap
+// has to hold the thinking and the answer. At 8,000 a long prompt was likely
+// cut off before the answer was complete.
+const MAX_TOKENS = 16_000
+
+export async function askWithTool(system: string, tool: object, text: string, what: string, opts: { effort?: 'low' | 'medium' | 'high'; timeoutMs?: number } = {}): Promise<ToolAnswer> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new Error('The advisor isn’t set up yet (ANTHROPIC_API_KEY is not set).')
   const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(120_000),
+    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: ADVISOR_MODEL(), max_tokens: 8000, system,
+      model: ADVISOR_MODEL(), max_tokens: MAX_TOKENS, system,
+      output_config: { effort: opts.effort ?? 'high' },
       metadata: { user_id: 'household' },
       fallbacks: 'default',
       tools: [tool], tool_choice: { type: 'auto' },
@@ -29,6 +35,10 @@ export async function askWithTool(system: string, tool: object, text: string, wh
   if (!res.ok) throw new Error(`Claude couldn’t write ${what}: ${body?.error?.message ?? `HTTP ${res.status}`}`)
   if (body.stop_reason === 'refusal') throw new Error(`Claude declined to write ${what}.`)
   const blocks = (body.content ?? []) as { type: string; input?: Record<string, unknown>; text?: string }[]
+  // Shape only, never the text: it holds the household's figures.
+  console.log(`[household] ${what}: stop ${body.stop_reason}, blocks ${blocks.map((b) => b.type).join('+') || 'none'}, tokens in ${body.usage?.input_tokens} out ${body.usage?.output_tokens}`)
+  // A cut-off answer can look complete, so it is never used.
+  if (body.stop_reason === 'max_tokens') throw new Error(`Claude ran out of room before finishing ${what}. Try again.`)
   let raw: unknown = blocks.find((c) => c.type === 'tool_use')?.input
   if (!raw) {
     // Rarely the model answers in text; take the JSON object if there is one.

@@ -157,7 +157,7 @@ export async function findIdeas(db: StudioDb, requestedBy: string | null = null)
     'Choose the ideas. Call the household_ideas tool.',
   ].filter(Boolean).join('\n\n')
 
-  const { raw, model, input_tokens, output_tokens } = await askWithTool(SYSTEM, TOOL, prompt, 'the ideas')
+  const { raw, model, input_tokens, output_tokens } = await askWithTool(SYSTEM, TOOL, prompt, 'the ideas', { effort: 'medium', timeoutMs: 170_000 })
   const o = (raw ?? {}) as { summary_md?: unknown; ideas?: unknown }
   const say = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 800) : '')
   const seen = new Set<string>()
@@ -170,6 +170,8 @@ export async function findIdeas(db: StudioDb, requestedBy: string | null = null)
     const confidence = ['low', 'medium', 'high'].includes(x.confidence as string) ? (x.confidence as Idea['confidence']) : 'medium'
     return [{ ticker, name: c.name, type: stock ? 'stock' as const : 'fund' as const, sector: c.sector, price: stock?.price ?? null, price_as_of: stock ? quotes[ticker].as_of : null, amount_cents: num(x.amount_cents) ?? 0, thesis: say(x.thesis), risk: say(x.risk), change_my_mind: say(x.change_my_mind), confidence }]
   }).slice(0, 6)
+  const offered = Array.isArray(o.ideas) ? o.ideas.length : 0
+  if (ideas.length < offered) console.warn(`[ideas] kept ${ideas.length} of ${offered}; the rest were not on the list, repeated or had no reason`)
   if (!ideas.length || typeof o.summary_md !== 'string') throw new Error('Claude didn’t return usable ideas.')
 
   const output: IdeasOutput = {
