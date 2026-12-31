@@ -1,9 +1,13 @@
-import type { Metadata } from 'next'
-import BoreaShell from '../shell'
+import type { Metadata, Viewport } from 'next'
+import BoreaSite from '../site'
+import JsonLd from '../jsonld'
+import '../site.css'
 import { fr, EN_URL, FR_URL, BOREA_ICONS } from '../copy'
 
 // The French page. Served at boreaapp.com/fr through a rewrite in
 // next.config.mjs, and directly at clarendon.dev/borea/fr.
+
+export const viewport: Viewport = { themeColor: '#F6F9FC' }
 
 export const metadata: Metadata = {
   title: fr.meta.title,
@@ -16,7 +20,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: fr.meta.title,
-    description: fr.meta.ogDescription,
+    description: fr.meta.og,
     url: FR_URL,
     siteName: 'Borea',
     locale: 'fr_CA',
@@ -26,10 +30,10 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: fr.meta.title,
-    description: fr.meta.ogDescription,
+    description: fr.meta.og,
   },
 }
 
 export default function BoreaPageFr() {
-  return <BoreaShell c={fr} />
+  return <><JsonLd c={fr} /><BoreaSite c={fr} /></>
 }
