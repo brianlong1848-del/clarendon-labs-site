@@ -85,7 +85,7 @@ export type Copy = {
     sendFood: string; outRows: Row[]; sendFat: string; fat: string; note: string
   }
   scan: { h2: string; p: string; label: string; lean: string; fat: string; bone: string }
-  duo: { h2: string; p: string; alt: string; coachAlt: string; monthAlt: string }
+  duo: { h2: string; p: string; alt: string; todayAlt: string; monthAlt: string }
   more: { h2: string; items: { h: string; p: string }[] }
   privacy: { h2: string; p: string[]; cta: string }
   pricing: { h2: string; p: string; month: string; monthAmt: string; monthPer: string; year: string; yearAmt: string; yearPer: string; terms: string }
@@ -213,7 +213,7 @@ export const en: Copy = tidy<Copy>({
     h2: 'Made for iPhone Duo. At home on every iPhone.',
     p: 'Open the Duo and the conversation stays on the left while the chart takes the right. Fold it and you’re where you left off. On any other iPhone, it’s the same app in one column.',
     alt: 'Borea open on iPhone Duo: the coach’s answer about six weeks of weight on the left, the weight chart on the right.',
-    coachAlt: 'The Coach screen on iPhone: a dark glass orb with a green and violet aurora, above suggested questions.',
+    todayAlt: 'The Today screen on iPhone: 932 calories left inside the orb, with protein, carbs, fat, water and steps around it.',
     monthAlt: 'The month screen on iPhone: every day of December as a small glass, green when it landed on target.',
   },
   more: {
@@ -363,7 +363,7 @@ export const fr: Copy = tidy<Copy>({
     h2: 'Pensée pour l’iPhone Duo. Chez elle sur tous les iPhone.',
     p: 'Ouvrez le Duo : la conversation reste à gauche, le graphique prend la droite. Repliez-le et vous reprenez où vous étiez. Sur les autres iPhone, c’est la même appli en une colonne.',
     alt: 'Borea ouverte sur l’iPhone Duo, en anglais : la réponse du coach sur six semaines de poids à gauche, le graphique à droite.',
-    coachAlt: 'L’écran Coach sur iPhone : un orbe de verre sombre avec une aurore verte et violette, au-dessus de questions suggérées.',
+    todayAlt: 'L’écran Aujourd’hui sur iPhone : 932 calories restantes dans l’orbe, avec les protéines, les glucides, les lipides, l’eau et les pas autour.',
     monthAlt: 'L’écran du mois sur iPhone : chaque jour de décembre en petit verre, vert quand la cible est atteinte.',
   },
   more: {

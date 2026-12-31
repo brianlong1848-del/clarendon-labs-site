@@ -376,6 +376,7 @@ function End({ c }: { c: Copy }) {
 }
 
 export default function BoreaSite({ c }: { c: Copy }) {
+  const lang = c.locale === 'fr-CA' ? 'fr' : 'en'
   return (
     <div className="bo" lang={c.htmlLang}>
       <nav className="top" aria-label={c.nav.menu}>
@@ -407,9 +408,9 @@ export default function BoreaSite({ c }: { c: Copy }) {
             <p className="lead">{c.duo.p}</p>
           </div>
           <div className="devices">
-            <img className="open" src="/borea/v2/duo-coach.webp" alt={c.duo.alt} width={1100} height={774} loading="lazy" />
-            <img className="ph" src="/borea/v2/phone-coach.webp" alt={c.duo.coachAlt} width={506} height={1100} loading="lazy" />
-            <img className="ph" src="/borea/v2/phone-month.webp" alt={c.duo.monthAlt} width={506} height={1100} loading="lazy" />
+            <img className="open" src={`/borea/v2/duo-coach-${lang}.webp`} alt={c.duo.alt} width={1600} height={1126} loading="lazy" />
+            <img className="ph" src={`/borea/v2/phone-today-${lang}.webp`} alt={c.duo.todayAlt} width={620} height={1348} loading="lazy" />
+            <img className="ph" src={`/borea/v2/phone-month-${lang}.webp`} alt={c.duo.monthAlt} width={620} height={1347} loading="lazy" />
           </div>
         </section>
 
