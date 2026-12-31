@@ -49,13 +49,14 @@ const BODY = `
 </ul>
 <p>Most of these happen when you tap something. A few happen as you open a screen, so the answer is ready: for example, opening Today can prepare a food suggestion, and opening your scans can prepare a reading of them.</p>
 <p><strong>Spoken replies.</strong> When a reply is read aloud in the coach&rsquo;s voice, its text is sent to <strong>ElevenLabs</strong> to make the audio. The text can mention your numbers, because the coach talks about them. Nothing else about you is included.</p>
-<p>If you do not want this data sent, do not agree on the first screen. If you have already agreed, stop using Borea or delete it, and nothing more is sent.</p>
+<p><strong>Turning AI off.</strong> From version 2.0, you can turn off <strong>AI features</strong> in Borea&rsquo;s Settings at any time. While the switch is off, nothing is sent to Anthropic or ElevenLabs, and the features that need them stop working. Turning it off does not call back what was sent before; section 6 says how long that is kept.</p>
+<p>In versions before 2.0 there is no switch. If you do not want this data sent, do not agree on the first screen. If you have already agreed, update to version 2.0 and turn AI features off, or stop using Borea.</p>
 
 <h2>4. What else leaves your iPhone</h2>
 <ul>
   <li><strong>Usage records.</strong> Each AI request carries a random ID that Borea makes when it is installed. We store that ID, or your App Store subscription&rsquo;s transaction ID if you subscribe, with the feature used, the time and the size and cost of the request. We use this to limit costs and prevent abuse. It holds no meal, question, weight or name.</li>
   <li><strong>Subscription checks.</strong> We store the subscription&rsquo;s transaction ID, product and end date, to confirm that it is active.</li>
-  <li><strong>Setup steps.</strong> From version 2.0, Borea counts steps such as installing, finishing onboarding, logging a first meal and starting a trial, to see where people get stuck. Each count holds the random ID, the step, the time, the app version and your language and region. No name, no account, no food data.</li>
+  <li><strong>Setup steps.</strong> From version 2.0, Borea counts steps such as installing, finishing onboarding, logging a first meal and starting a trial, to see where people get stuck. Nothing is counted, the install included, until you agree on the first screen, and nothing is counted while AI features are off. Each count holds the random ID, the step, the time, the app version and your language and region. No name, no account, no food data.</li>
   <li><strong>Dictation.</strong> Borea uses Apple&rsquo;s speech recognition to turn your voice into text. Apple may process the audio on its servers. We do not receive or keep the recording.</li>
   <li><strong>Barcodes and food search.</strong> The barcode number or the words you search for go to Open Food Facts, a public food database.</li>
   <li><strong>Food pictures.</strong> To find a picture of a food, Borea can look up the food&rsquo;s name on Wikipedia.</li>
@@ -102,6 +103,7 @@ const BODY = `
 
 <h2>10. Changes</h2>
 <p>We will update this page when our practices change, and the date at the top will change with it. We will not reduce your existing privacy protections without telling you in the app first.</p>
+<p><strong>What changed in version 1.2.</strong> Version 2.0 of the app adds a switch that turns AI features off, and counts setup steps only after you agree on the first screen. Sections 3 and 4 now say so.</p>
 <p><strong>What changed in version 1.1.</strong> This version corrects the first one, which said that your log never leaves your iPhone and that no health information is stored in iCloud. It did not list the steps, workouts and body scans that are sent for coaching, or the records in section 4. The way the app handles this data did not change with this update, except for the setup steps, which start with version 2.0.</p>
 
 <h2>11. Contact</h2>
@@ -114,7 +116,7 @@ export default function BoreaPrivacy() {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: LEGAL_STYLE }} />
-      <div dangerouslySetInnerHTML={{ __html: shell('Privacy Policy', 'Version 1.1 · 30 December 2026', LEDE, BODY) }} />
+      <div dangerouslySetInnerHTML={{ __html: shell('Privacy Policy', 'Version 1.2 · 31 December 2026', LEDE, BODY) }} />
     </>
   )
 }
