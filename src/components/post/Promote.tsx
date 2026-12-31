@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { C, btn } from '@/components/AdminNav'
 import { marketPresetId, presetsFor, type AudiencePreset } from '@/lib/ads/presets'
+import { goalsFor, SITE_LINKS } from '@/lib/ads/store'
 import { isMarket, MARKETS } from '@/lib/publish/markets'
 import { PlatformGlyph, Segmented, Toggle, card, label, when, type PublishApp, type QueuedPost } from './shared'
 import { TikTokPromoteForm, tiktokTarget, type AccountVideo, type TikTokAdsData, type TikTokAudience, type TikTokResults } from './PromoteTikTok'
@@ -29,7 +30,7 @@ export type PromotionRow = {
   /** TikTok: the app's Ads Manager. */
   adsManager?: string
 }
-export type AdsData = { status: AdsStatus; goals: { id: string; label: string }[]; defaults: Audience; promotions: PromotionRow[]; savedPresets?: AudiencePreset[]; storeApps?: string[] }
+export type AdsData = { status: AdsStatus; goals: { id: string; label: string }[]; defaults: Audience; promotions: PromotionRow[]; savedPresets?: AudiencePreset[]; storeApps?: string[]; siteApps?: string[] }
 
 const usd = (c: number) => (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: c % 100 ? 2 : 0 })
 const big = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n)
@@ -91,11 +92,13 @@ export function PromoteSheet({ post, video, app, ads, tt, onClose, onDone }: { p
   const presets = presetsFor(appId, saved)
   const [presetId, setPresetId] = useState<string>('')
 
+  const goals = goalsFor(ads.goals, appId, ads.storeApps ?? [], ads.siteApps ?? [])
+
   // One click fills goal, platform, budget, dates and audience.
   const applyPreset = (p: AudiencePreset) => {
     setPresetId(p.id)
     if (p.platform && targets.some((t) => t.platform === p.platform)) setPlatform(p.platform)
-    if (p.goal) setGoal(p.goal === 'downloads' && !(ads.storeApps ?? []).includes(appId) ? 'engagement' : p.goal)
+    if (p.goal) setGoal(goals.some((g) => g.id === p.goal) ? p.goal : 'engagement')
     if (p.dailyUsd) setDaily(String(p.dailyUsd))
     if (p.days) setEnd(localInput(new Date(Date.parse(start) + p.days * 864e5)))
     setAud({ ...p.audience, ageMin: Math.max(p.audience.ageMin, kid ? 25 : ads.status.limits.minAge) })
@@ -212,11 +215,12 @@ export function PromoteSheet({ post, video, app, ads, tt, onClose, onDone }: { p
         {platform !== 'tiktok' && <>
         {row('Goal', (
           <div style={{ display: 'grid', gap: 6 }}>
-            {ads.goals.filter((g) => g.id !== 'downloads' || (ads.storeApps ?? []).includes(appId)).map((g) => (
+            {goals.map((g) => (
               <label key={g.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
                 <input type="radio" name="goal" checked={goal === g.id} onChange={() => setGoal(g.id)} />{g.label}
               </label>
             ))}
+            {goal === 'learn_more' && SITE_LINKS[appId] && <span style={{ fontSize: 12.5, color: C.ink2 }}>The button opens {new URL(SITE_LINKS[appId]).host}. Meta counts the taps; Apple’s campaign report won’t show downloads from these.</span>}
           </div>
         ))}
         {row('Daily budget (USD)', (
@@ -356,7 +360,7 @@ export function Promotions({ ads, apps, onChange }: { ads: AdsData; apps: Publis
                 {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: C.ink2 }}>Post ↗</a>}
                 {p.campaign_id && p.status !== 'failed' && !tiktok && <a href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=1468518541834459&selected_campaign_ids=${p.campaign_id}`} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: C.ink2 }}>Ads Manager ↗</a>}
                 {tiktok && p.adsManager && p.status !== 'failed' && <a href={p.adsManager} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: C.ink2 }}>Ads Manager ↗</a>}
-                {tiktok && <span style={{ fontSize: 12.5, color: C.soft }}>{p.goal === 'views' ? 'Views' : 'Downloads'} · Spark Ad</span>}
+                {tiktok && <span style={{ fontSize: 12.5, color: C.soft }}>{p.goal === 'views' ? 'Views' : p.goal === 'learn_more' ? 'Learn more' : 'Downloads'} · Spark Ad</span>}
               </div>
               {ma && <span style={{ fontSize: 12.5, color: C.ink2 }}>
                 {ma.ageMin}–{ma.ageMax}{ma.ageMax >= 65 ? '+' : ''} · {ma.genders === 'all' ? 'everyone' : ma.genders}
@@ -375,7 +379,7 @@ export function Promotions({ ads, apps, onChange }: { ads: AdsData; apps: Publis
               {tiktok && p.status === 'active' && d === 'in_review' && <span style={{ fontSize: 12, color: C.ink2 }}>TikTok reviews new ads before showing them, usually within a day.</span>}
               {p.campaign_id && !tiktok && <button onClick={() => diagnose(p.id)} style={{ justifySelf: 'start', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: C.ink2, textDecoration: 'underline' }}>{diag[p.id] && diag[p.id] !== 'loading' ? 'Hide details' : diag[p.id] === 'loading' ? 'Asking Meta…' : 'What does Meta say?'}</button>}
               {Array.isArray(diag[p.id]) && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: C.ink2, display: 'grid', gap: 2 }}>{(diag[p.id] as string[]).map((l, i) => <li key={i}>{l}</li>)}</ul>}
-              {!tiktok && p.status === 'active' && d === 'PENDING_REVIEW' && <span style={{ fontSize: 12, color: C.ink2 }}>Meta reviews new ads before showing them, usually within a few hours. The Download button only appears on the Sponsored copy, not the regular post.</span>}
+              {!tiktok && p.status === 'active' && d === 'PENDING_REVIEW' && <span style={{ fontSize: 12, color: C.ink2 }}>Meta reviews new ads before showing them, usually within a few hours. The button only appears on the Sponsored copy, not the regular post.</span>}
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
               {(p.status === 'active' || p.status === 'paused') && <button style={btn('ghost')} disabled={busy === p.id} onClick={() => act(p, p.status === 'active' ? 'pause' : 'resume')}>{p.status === 'active' ? 'Pause' : 'Resume'}</button>}

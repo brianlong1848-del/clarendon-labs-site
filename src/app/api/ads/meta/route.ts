@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { consoleAuthed, consoleUser } from '@/lib/console'
 import { sourceFrom, withAdContext } from '@/lib/ads/changeLog'
+import { SITE_LINKS } from '@/lib/ads/store'
 import { getPost } from '@/lib/publish/store'
 import {
   adsStatus, checkPromote, DEFAULT_AUDIENCE, estimateReach, GOALS, listPromotions, promote, promotionResults,
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
       status,
       goals: Object.entries(GOALS).map(([id, g]) => ({ id, label: g.label })),
       storeApps: Object.keys(STORE_LINKS),
+      siteApps: Object.keys(SITE_LINKS),
       defaults: DEFAULT_AUDIENCE,
       promotions: withResults,
       savedPresets: presets,

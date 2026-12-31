@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { consoleAuthed, consoleUser } from '@/lib/console'
 import { sourceFrom, withAdContext } from '@/lib/ads/changeLog'
+import { SITE_LINKS } from '@/lib/ads/store'
 import { getPost } from '@/lib/publish/store'
 import { PUBLISH_APPS } from '@/lib/publish/platforms'
 import { tiktokAdvertiserId } from '@/lib/analytics/tiktok'
@@ -61,6 +62,7 @@ export async function GET(req: Request) {
       status: app ? status[app] : status,
       statusByApp: status,
       goals: Object.entries(TT_GOALS).map(([id, g]) => ({ id, label: g.label })),
+      siteApps: Object.keys(SITE_LINKS),
       defaults: DEFAULT_TT_AUDIENCE, ageGroups: AGE_GROUPS, limits: TT_LIMITS,
       promotions: withResults,
     })
