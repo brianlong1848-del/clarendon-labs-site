@@ -36,7 +36,7 @@ export const SOCIAL = [
   { name: 'Instagram', url: 'https://www.instagram.com/boreaapp/' },
   { name: 'TikTok', url: 'https://www.tiktok.com/@boreaapp' },
   { name: 'Threads', url: 'https://www.threads.com/@boreaapp' },
-  { name: 'Facebook', url: 'https://www.facebook.com/profile.php?id=61595033275117' },
+  { name: 'Facebook', url: 'https://www.facebook.com/boreaapp' },
 ]
 
 /** kcal, protein, carbs, fat */
